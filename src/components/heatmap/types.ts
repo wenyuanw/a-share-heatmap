@@ -1,6 +1,6 @@
-import type { ProgressiveQuoteEvent } from "@/lib/market-heatmap";
+import type { ProgressiveQuoteEvent, QuoteValue } from "@/lib/market-heatmap";
 
-export type QuoteMap = Record<string, { price: number; changePct: number; turnoverAmount: number }>;
+export type QuoteMap = Record<string, QuoteValue>;
 
 export type QuoteStreamEvent =
   | ProgressiveQuoteEvent
@@ -33,6 +33,7 @@ export type InspectorStockItem = {
   changePct: number | null;
   turnoverAmount: number;
   marketCap: number;
+  valueSource?: QuoteValue["valueSource"];
 };
 
 export type StockRect = {

@@ -2,6 +2,7 @@ import type {
   HeatmapPeriodKey,
   HeatmapUniverse,
   MarketDataSource,
+  QuoteValue,
   HeatmapStockNode,
   TreemapResponse,
 } from "@/lib/market-heatmap";
@@ -17,11 +18,7 @@ export type HeatmapChangeRange = {
   max: number | null;
 };
 
-export type HeatmapQuote = {
-  price: number;
-  changePct: number;
-  turnoverAmount: number;
-};
+export type HeatmapQuote = QuoteValue;
 
 export type HeatmapWebMcpState = {
   market: HeatmapUniverse;
@@ -99,7 +96,9 @@ export function getCurrentTreemapStocks(context: HeatmapWebMcpContext) {
         price: quote?.price ?? stock.price,
         changePct: quote?.changePct ?? stock.changePct,
         turnoverAmount: quote?.turnoverAmount ?? stock.turnoverAmount,
-        marketCap: stock.value,
+        value: quote?.value ?? stock.value,
+        valueSource: quote?.valueSource ?? stock.valueSource,
+        marketCap: quote?.value ?? stock.value,
       };
     })
   );

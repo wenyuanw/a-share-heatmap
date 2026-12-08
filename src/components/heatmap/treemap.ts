@@ -123,7 +123,7 @@ export function getStockSizeValue(
     return normalizeSizeValue(getLiveTurnoverAmount(stock.code, stock.turnoverAmount, quotes));
   }
 
-  return stock.value;
+  return quotes[stock.code]?.value ?? stock.value;
 }
 
 export function applySizeModeToTreemapData(
@@ -131,7 +131,7 @@ export function applySizeModeToTreemapData(
   quotes: QuoteMap,
   sizeMode: HeatmapSizeMode
 ): TreemapResponse {
-  if (sizeMode === "marketCap") {
+  if (sizeMode === "marketCap" && Object.keys(quotes).length === 0) {
     return data;
   }
 
@@ -140,6 +140,7 @@ export function applySizeModeToTreemapData(
       const children = board.children
         .map((stock) => ({
           ...stock,
+          ...quotes[stock.code],
           value: getStockSizeValue(stock, quotes, sizeMode),
         }))
         .sort((left, right) => right.value - left.value);

@@ -24,6 +24,7 @@ function makeStock(overrides: Partial<HeatmapStockNode> = {}): HeatmapStockNode 
     boardName: "银行",
     subBoardName: "股份制银行",
     value: 100,
+    valueSource: "snapshot",
     exchange: "SH",
     price: 10,
     changePct: 1,
@@ -209,6 +210,21 @@ describe("getStockSizeValue 与 applySizeModeToTreemapData", () => {
   it("市值模式下返回原数据引用", () => {
     const data = makeTreemap([]);
     expect(applySizeModeToTreemapData(data, {}, "marketCap")).toBe(data);
+  });
+
+  it("收到新报价后按新市值重排图块、汇总板块，并保留未更新股票的快照权重", () => {
+    const data = makeTreemap([{
+      code: "board", name: "银行", value: 300, stockCount: 2,
+      children: [makeStock({ code: "a", value: 200 }), makeStock({ code: "b", value: 100 })],
+    }]);
+    const quotes: QuoteMap = { b: { price: 30, changePct: 1, turnoverAmount: 88, value: 250, valueSource: "quote" } };
+    const [board] = applySizeModeToTreemapData(data, quotes, "marketCap").nodes;
+    expect(board.value).toBe(450);
+    expect(board.children[0].price).toBe(30);
+    expect(board.children.map(({ code, value, valueSource }) => [code, value, valueSource])).toEqual([
+      ["b", 250, "quote"], ["a", 200, "snapshot"],
+    ]);
+    expect(data.nodes[0].value).toBe(300);
   });
 
   it("成交模式下按实时成交额重设面积并整体降序", () => {

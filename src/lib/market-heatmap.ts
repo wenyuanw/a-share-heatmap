@@ -39,6 +39,7 @@ type ExchangeCode = "SH" | "SZ" | "BJ";
 
 type RemoteQuoteValue = {
   price: number;
+  floatMarketCap?: number;
   changes: Partial<Record<HeatmapPeriodKey, number>>;
   turnoverAmount: number;
 };
@@ -110,12 +111,16 @@ type StockSnapshot = {
   turnoverAmount?: number;
 };
 
-export type HeatmapStockNode = {
+type StockWeight = {
+  value: number;
+  valueSource: "quote" | "snapshot" | "estimate";
+};
+
+export type HeatmapStockNode = StockWeight & {
   code: string;
   name: string;
   boardName: string;
   subBoardName: string;
-  value: number;
   exchange: ExchangeCode;
   price: number;
   changePct: number | null;
@@ -149,7 +154,7 @@ export type TreemapResponse = {
   source: MarketDataSource;
 };
 
-export type QuoteValue = {
+export type QuoteValue = Partial<StockWeight> & {
   price: number;
   changePct: number;
   turnoverAmount: number;
@@ -356,7 +361,7 @@ function publishQuoteProgress(batch: QuoteProgressBatch) {
     const current = quoteProgressState.quotes[code];
     quoteProgressState.quotes[code] = current
       ? {
-          price: incoming.price || current.price,
+          ...incoming,
           turnoverAmount: incoming.turnoverAmount || current.turnoverAmount,
           changes: { ...current.changes, ...incoming.changes },
         }
@@ -407,6 +412,11 @@ function toFiniteNumber(value: number | string | undefined) {
   }
 
   return null;
+}
+
+function positiveNumber(value: number | string | undefined) {
+  const parsed = toNumber(value);
+  return parsed > 0 ? parsed : undefined;
 }
 
 function getChangeForPeriod(
@@ -495,8 +505,15 @@ function normalizeValue(value: number) {
   return Number.isFinite(value) && value > 0 ? value : 1;
 }
 
-function getStockValue(stock: StockSnapshot) {
-  return normalizeValue(stock.floatMarketCap || stock.totalMarketCap || stock.price * 1_000_000);
+function getStockWeight(stock: StockSnapshot, quote?: RemoteQuoteValue): StockWeight {
+  if (quote?.floatMarketCap) {
+    return { value: quote.floatMarketCap, valueSource: "quote" };
+  }
+  if (stock.floatMarketCap > 0) {
+    return { value: stock.floatMarketCap, valueSource: "snapshot" };
+  }
+  const value = stock.totalMarketCap > 0 ? stock.totalMarketCap : (quote?.price ?? stock.price) * 1_000_000;
+  return { value: normalizeValue(value), valueSource: "estimate" };
 }
 
 function getStockTurnoverAmount(stock: StockSnapshot) {
@@ -558,7 +575,8 @@ function inMarket(
   }
 
   if (market === "cyb") {
-    return stock.exchange === "SZ" && stock.code.startsWith("300");
+    // 深交所股票区间为 300000–309799，之后的 3098xx 和 3099xx 为存托凭证。
+    return stock.exchange === "SZ" && stock.code >= "300000.SZ" && stock.code <= "309799.SZ";
   }
 
   if (market === "kcb") {
@@ -739,6 +757,21 @@ function parseSinaQuoteBatch(rawText: string) {
   };
 }
 
+function parseTencentFloatMarketCap(fields: string[], price: number) {
+  // Field 72 counts circulating A-shares. Field 44 is rounded to 0.01 亿元.
+  const shares = positiveNumber(fields[72]);
+  const capYi = positiveNumber(fields[44]);
+  const reportedCap = capYi === undefined ? undefined : Math.round(capYi * 100_000_000);
+  if (shares && Number.isSafeInteger(shares)) {
+    const capFen = Math.round(price * 100) * shares;
+    const value = capFen / 100;
+    if (Number.isSafeInteger(capFen) && (reportedCap === undefined || Math.abs(value - reportedCap) <= 500_000)) {
+      return value;
+    }
+  }
+  return reportedCap;
+}
+
 function parseTencentQuoteBatch(rawText: string) {
   const quotes: Record<string, RemoteQuoteValue> = {};
   const names: Record<string, string> = {};
@@ -773,6 +806,7 @@ function parseTencentQuoteBatch(rawText: string) {
 
     quotes[code] = {
       price,
+      floatMarketCap: parseTencentFloatMarketCap(fields, price),
       changes: {
         ...(dayChange !== null && { day: dayChange }),
         ...(weekChange !== null && { week: weekChange }),
@@ -831,7 +865,7 @@ function parseEastmoneyStockRow(row: Record<string, number | string | undefined>
     price: toFiniteNumber(row.f2) ?? previous?.price ?? 0,
     changePct: toFiniteNumber(row.f3) ?? previous?.changePct ?? 0,
     totalMarketCap: toFiniteNumber(row.f20) ?? previous?.totalMarketCap ?? 0,
-    floatMarketCap: toFiniteNumber(row.f21) ?? previous?.floatMarketCap ?? 0,
+    floatMarketCap: positiveNumber(row.f21) ?? previous?.floatMarketCap ?? 0,
     turnoverAmount: toFiniteNumber(row.f6) ?? previous?.turnoverAmount ?? 0,
   };
 }
@@ -877,6 +911,7 @@ function parseEastmoneyQuoteBatch(payload: unknown) {
 
     quotes[code] = {
       price,
+      floatMarketCap: positiveNumber(row.f21),
       changes: {
         day: dayChangePct,
         ...(weekChangePct !== null && { week: weekChangePct }),
@@ -1533,7 +1568,8 @@ function mergeQuoteSnapshots(
     }
 
     quotes[code] = {
-      price: primaryQuote.price || secondaryQuote.price,
+      // Keep the market cap from the same quote as the selected price.
+      ...primaryQuote,
       turnoverAmount: primaryQuote.turnoverAmount || secondaryQuote.turnoverAmount,
       changes: {
         day: primaryQuote.changes.day ?? secondaryQuote.changes.day,
@@ -1680,13 +1716,14 @@ async function getQuoteSnapshot() {
   return quotePromise;
 }
 
-function quoteValueForPeriod(quote: RemoteQuoteValue, period: HeatmapPeriodKey): QuoteValue | null {
+function quoteValueForPeriod(stock: StockSnapshot, quote: RemoteQuoteValue, period: HeatmapPeriodKey): QuoteValue | null {
   const changePct = quote.changes[period];
   if (typeof changePct !== "number" || !Number.isFinite(changePct)) {
     return null;
   }
 
   return {
+    ...getStockWeight(stock, quote),
     price: quote.price,
     changePct,
     turnoverAmount: quote.turnoverAmount,
@@ -1703,8 +1740,7 @@ function requirePeriodDataCoverage(
   }
 
   const available = stocks.filter((stock) => {
-    const quote = quotes[stock.code];
-    return quote && quoteValueForPeriod(quote, period);
+    return Number.isFinite(quotes[stock.code]?.changes[period]);
   });
   // A partial Eastmoney response must not make a mostly empty map look complete.
   if (available.length < stocks.length * 0.9) {
@@ -1722,30 +1758,38 @@ export async function streamQuoteData(options: {
   const stocks = options.codes?.length
     ? resolveStocksByCodes(options.codes)
     : await filterStocks(baselineStocks, options.market);
-  const orderedStocks = [...stocks].sort((left, right) => getStockValue(right) - getStockValue(left));
-  const allowedCodes = new Set(orderedStocks.map((stock) => stock.code));
-  const deliveredCodes = new Set<string>();
+  const orderedStocks = [...stocks].sort((left, right) => getStockWeight(right).value - getStockWeight(left).value);
+  const stocksByCode = new Map(orderedStocks.map((stock) => [stock.code, stock]));
+  const delivered = new Map<string, QuoteValue>();
   const totalCount = orderedStocks.length;
   let latestUpdatedAt = "";
 
-  const emitBatch = (batch: QuoteProgressBatch) => {
+  const emitBatch = (batch: QuoteProgressBatch, final = false) => {
     if (options.signal?.aborted) {
       return;
     }
 
     const quotes: Record<string, QuoteValue> = {};
     for (const [code, remoteQuote] of Object.entries(batch.quotes)) {
-      if (!allowedCodes.has(code) || deliveredCodes.has(code)) {
+      const stock = stocksByCode.get(code);
+      const previous = delivered.get(code);
+      if (!stock || (previous && !final)) {
         continue;
       }
 
-      const quote = quoteValueForPeriod(remoteQuote, options.period);
+      const quote = quoteValueForPeriod(stock, remoteQuote, options.period);
       if (!quote) {
+        continue;
+      }
+      // A provisional batch may have used a different provider from the final snapshot.
+      if (previous && previous.price === quote.price && previous.value === quote.value &&
+          previous.valueSource === quote.valueSource && previous.changePct === quote.changePct &&
+          previous.turnoverAmount === quote.turnoverAmount) {
         continue;
       }
 
       quotes[code] = quote;
-      deliveredCodes.add(code);
+      delivered.set(code, quote);
     }
 
     if (Object.keys(quotes).length === 0) {
@@ -1759,7 +1803,7 @@ export async function streamQuoteData(options: {
     options.emit({
       type: "quotes",
       quotes,
-      loadedCount: deliveredCodes.size,
+      loadedCount: delivered.size,
       totalCount,
       updatedAt: latestUpdatedAt,
     });
@@ -1783,6 +1827,9 @@ export async function streamQuoteData(options: {
       throw error;
     }
     requirePeriodDataCoverage(orderedStocks, snapshot.quotes, options.period);
+    for (const stock of snapshot.stocks ?? []) {
+      if (stocksByCode.has(stock.code)) stocksByCode.set(stock.code, stock);
+    }
     const finalEntries = orderedStocks
       .map((stock) => [stock.code, snapshot.quotes[stock.code]] as const)
       .filter((entry): entry is readonly [string, RemoteQuoteValue] => Boolean(entry[1]));
@@ -1791,14 +1838,14 @@ export async function streamQuoteData(options: {
       emitBatch({
         updatedAt: snapshot.updatedAt,
         quotes: Object.fromEntries(finalEntries.slice(index, index + sinaBatchSize)),
-      });
+      }, true);
     }
 
     const source: MarketDataSource =
-      totalCount === 0 || deliveredCodes.size >= totalCount * 0.9 ? "direct" : "stale";
+      totalCount === 0 || delivered.size >= totalCount * 0.9 ? "direct" : "stale";
     options.emit({
       type: "complete",
-      loadedCount: deliveredCodes.size,
+      loadedCount: delivered.size,
       totalCount,
       updatedAt: latestUpdatedAt || snapshot.updatedAt,
       source,
@@ -1901,7 +1948,7 @@ function buildNodesFromStocks(
       name: stock.name,
       boardName: stock.boardName,
       subBoardName: stock.subBoardName,
-      value: getStockValue(stock),
+      ...getStockWeight(stock, quote),
       exchange: stock.exchange,
       price: quote?.price ?? stock.price,
       changePct: getChangeForPeriod(quote?.changes, period, stock.changePct),
@@ -1971,8 +2018,8 @@ function weightedChangePct(
   let totalValue = 0;
 
   for (const stock of stocks) {
-    const value = getStockValue(stock);
     const quote = liveQuotes[stock.code];
+    const { value } = getStockWeight(stock, quote);
     const changePct = getChangeForPeriod(quote?.changes, period, stock.changePct);
     if (changePct === null) {
       continue;
@@ -2001,6 +2048,7 @@ function getFallbackQuoteDataFromStocks(
 
   for (const stock of stocks) {
     quotes[stock.code] = {
+      ...getStockWeight(stock),
       price: stock.price,
       changePct: stock.changePct,
       turnoverAmount: getStockTurnoverAmount(stock) || estimateFallbackTurnoverAmount(stock),
@@ -2133,7 +2181,7 @@ export function searchStocks(query: string, limit = 12): StockSearchItem[] {
       return left.rank - right.rank;
     }
 
-    return getStockValue(right.stock) - getStockValue(left.stock);
+    return getStockWeight(right.stock).value - getStockWeight(left.stock).value;
   });
 
   const unique = new Map<string, StockSnapshot>();
@@ -2417,6 +2465,7 @@ export async function getQuoteData(
       continue;
     }
     quotes[stock.code] = {
+      ...getStockWeight(stock, quote),
       price: quote?.price ?? stock.price,
       changePct,
       turnoverAmount: quote?.turnoverAmount ?? getStockTurnoverAmount(stock),
@@ -2512,6 +2561,7 @@ export async function getQuoteDataByCodes(
       continue;
     }
     quotes[stock.code] = {
+      ...getStockWeight(stock, quote),
       price: quote?.price ?? stock.price,
       changePct,
       turnoverAmount: quote?.turnoverAmount ?? getStockTurnoverAmount(stock),

@@ -1548,13 +1548,17 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
 
   // Before live data arrives, fall back to the bundled sample snapshot so the canvas
   // always has a full heatmap to paint — even on the very first render.
-  const visibleTreemapData = useMemo<TreemapResponse | null>(() => {
-    if (!treemapData || treemapData.period !== period) {
-      return market === "all" && period === "day" ? initialSnapshot : null;
-    }
+  const weightedTreemapData = useMemo(() => {
+    const fallback = market === "all" && period === "day" ? initialSnapshot : null;
+    const data = treemapData?.period === period ? treemapData : fallback;
+    return data && applySizeModeToTreemapData(data, settledQuotes, "marketCap");
+  }, [treemapData, period, market, initialSnapshot, settledQuotes]);
 
-    if (initialSnapshot && boardFilter.length === 0 && trendFilter === allTrendsValue && !isChangeRangeActive(changeRangeFilter)) {
-      return treemapData;
+  const visibleTreemapData = useMemo<TreemapResponse | null>(() => {
+    if (!weightedTreemapData) return null;
+
+    if (boardFilter.length === 0 && trendFilter === allTrendsValue && !isChangeRangeActive(changeRangeFilter)) {
+      return weightedTreemapData;
     }
 
     const applyBoardFilter = (data: TreemapResponse) => {
@@ -1634,11 +1638,11 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
       );
     };
 
-    let result = applyBoardFilter(treemapData);
+    let result = applyBoardFilter(weightedTreemapData);
     result = applyTrendFilter(result);
     result = applyChangeRangeFilter(result);
     return result;
-  }, [boardFilter, changeRangeFilter, initialSnapshot, market, period, settledQuotes, trendFilter, treemapData]);
+  }, [boardFilter, changeRangeFilter, settledQuotes, trendFilter, weightedTreemapData]);
 
   const marketOverview = useMemo<MarketOverview | null>(() => {
     if (!visibleTreemapData || periodDataUnavailable || visibleTreemapData.period !== period) {
@@ -1656,7 +1660,9 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
   }, [periodDataUnavailable, period, visibleTreemapData]);
 
   const sizedTreemapData = useMemo(
-    () => (visibleTreemapData ? applySizeModeToTreemapData(visibleTreemapData, settledQuotes, sizeMode) : null),
+    () => visibleTreemapData && sizeMode === "turnover"
+      ? applySizeModeToTreemapData(visibleTreemapData, settledQuotes, sizeMode)
+      : visibleTreemapData,
     [settledQuotes, sizeMode, visibleTreemapData]
   );
 
@@ -1921,7 +1927,8 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
           price: quote?.price ?? stock.price,
           changePct: quote?.changePct ?? stock.changePct,
           turnoverAmount: quote?.turnoverAmount ?? stock.turnoverAmount ?? 0,
-          marketCap: stock.value,
+          marketCap: quote?.value ?? stock.value,
+          valueSource: quote?.valueSource ?? stock.valueSource,
         };
       })
       .sort((left, right) => compareInspectorStocks(left, right, inspectorSortKey));
@@ -1947,7 +1954,8 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
       price: highlightedQuote?.price ?? highlightedStock.price,
       changePct: highlightedQuote?.changePct ?? highlightedStock.changePct,
       turnoverAmount: highlightedQuote?.turnoverAmount ?? 0,
-      marketCap: highlightedStock.value,
+      marketCap: highlightedQuote?.value ?? highlightedStock.value,
+      valueSource: highlightedQuote?.valueSource,
     };
 
     const rest = activeBoardStocks.filter((stock) => stock.code !== highlightedStock.code);
@@ -4119,6 +4127,8 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                         </span>
                         <span className="text-[12px] font-medium leading-none text-white/75">
                           {formatTurnoverAmount(activeInspectorStock.marketCap, locale)}
+                          {activeInspectorStock.valueSource === "snapshot" && messages.snapshotWeightSuffix}
+                          {activeInspectorStock.valueSource === "estimate" && messages.estimatedWeightSuffix}
                         </span>
                         <span
                           className="text-[13px] font-semibold leading-none"
