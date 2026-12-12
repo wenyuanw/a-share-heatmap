@@ -1,6 +1,6 @@
 import type { HeatmapMessages, Locale } from "@/lib/i18n";
 import { formatShortcutLabel, type ShortcutActionId } from "@/lib/heatmap-shortcuts";
-import { watchlistUniverseKey, type HeatmapPeriodKey, type HeatmapUniverse } from "@/lib/market-heatmap";
+import { watchlistUniverseKey, type HeatmapPeriodKey, type HeatmapUniverse } from "@/lib/heatmap-model";
 
 import { inspectorSortKeys, type InspectorSortKey, type InspectorStockItem, type QuoteMap } from "./types";
 

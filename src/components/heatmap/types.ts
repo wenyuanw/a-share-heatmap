@@ -15,13 +15,6 @@ export type QuoteLoadProgress = {
   totalCount: number;
 };
 
-export type PendingQuoteCommit = {
-  quotes: QuoteMap;
-  loadedCount: number;
-  totalCount: number;
-  updatedAt: string;
-};
-
 export const inspectorSortKeys = ["changeDesc", "changeAsc", "changeAbs", "turnover", "name"] as const;
 export type InspectorSortKey = (typeof inspectorSortKeys)[number];
 

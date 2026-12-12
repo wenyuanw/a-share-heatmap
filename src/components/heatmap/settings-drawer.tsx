@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { type HeatmapMessages, type Locale } from "@/lib/i18n";
 import { type HeatTheme } from "@/lib/heatmap-themes";
 import { defaultShortcutBindings, formatShortcutKey, formatShortcutLabel, shortcutActionIds, withReboundShortcut, type ShortcutActionId, type ShortcutBindings } from "@/lib/heatmap-shortcuts";
-import { watchlistMaxCount } from "@/lib/market-heatmap";
+import { watchlistMaxCount } from "@/lib/heatmap-model";
 import { type WatchlistItem } from "@/lib/watchlist";
 import { getChangeTextColor } from "./colors";
 import { authorMailto, githubProjectUrl, maxRefreshIntervalSeconds, minRefreshIntervalSeconds, themeColors } from "./constants";

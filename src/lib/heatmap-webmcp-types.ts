@@ -5,8 +5,8 @@ import type {
   QuoteValue,
   HeatmapStockNode,
   TreemapResponse,
-} from "@/lib/market-heatmap";
-import { periodDataUnavailableCode } from "@/lib/market-heatmap";
+} from "@/lib/heatmap-model";
+import { periodDataUnavailableCode } from "@/lib/heatmap-model";
 import type { WatchlistItem } from "@/lib/watchlist";
 import type { HeatTheme } from "@/lib/heatmap-themes";
 
@@ -21,6 +21,7 @@ export type HeatmapChangeRange = {
 export type HeatmapQuote = QuoteValue;
 
 export type HeatmapWebMcpState = {
+  seedStocks: HeatmapStockNode[];
   market: HeatmapUniverse;
   period: HeatmapPeriodKey;
   boardFilter: string[];

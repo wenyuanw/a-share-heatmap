@@ -147,6 +147,7 @@ async function fetchRemoteZza50Snapshot() {
     headers: eastmoneyRequestHeaders,
     next: { revalidate: 0 },
     cache: "no-store",
+    signal: AbortSignal.timeout(3_000),
   });
 
   if (!response.ok) {

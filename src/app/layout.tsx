@@ -79,7 +79,7 @@ export default function RootLayout({
       <body className="flex min-h-dvh flex-col">
         {children}
         <Toaster richColors position="top-center" />
-        <Analytics />
+        {process.env.VERCEL === "1" && <Analytics />}
       </body>
     </html>
   );

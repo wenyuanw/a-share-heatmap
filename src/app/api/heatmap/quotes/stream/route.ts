@@ -1,10 +1,12 @@
 import { NextRequest } from "next/server";
+import { ndjsonResponse } from "@/lib/ndjson-response";
 
 import {
   isHeatmapPeriodKey,
   isMarketKey,
   parseStockCodeList,
   streamQuoteData,
+  type ProgressiveQuoteEvent,
 } from "@/lib/market-heatmap";
 
 export const dynamic = "force-dynamic";
@@ -29,47 +31,19 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const encoder = new TextEncoder();
-  let closed = false;
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      const send = (value: unknown) => {
-        if (!closed && !request.signal.aborted) {
-          controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
-        }
-      };
+  const params = request.nextUrl.searchParams;
+  const since = params.get("since");
+  const view = params.get("view") === "1" ? {
+    seed: params.get("seed"),
+    since: since && /^[\w-]{43}$/.test(since) ? since : undefined,
+  } : undefined;
 
-      void streamQuoteData({
-        market: isMarketKey(marketParam) ? marketParam : "all",
-        period: periodParam,
-        codes: codes.length > 0 ? codes : undefined,
-        signal: request.signal,
-        emit: send,
-      })
-        .catch((error: unknown) => {
-          send({
-            type: "error",
-            message: error instanceof Error ? error.message : "Failed to stream quote data",
-          });
-        })
-        .finally(() => {
-          if (!closed && !request.signal.aborted) {
-            closed = true;
-            controller.close();
-          }
-        });
-    },
-    cancel() {
-      closed = true;
-    },
-  });
-
-  return new Response(stream, {
-    headers: {
-      "Cache-Control": "no-store, no-transform",
-      "Content-Type": "application/x-ndjson; charset=utf-8",
-      "X-Accel-Buffering": "no",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  return ndjsonResponse<ProgressiveQuoteEvent>(request, (emit, signal) => streamQuoteData({
+    market: isMarketKey(marketParam) ? marketParam : "all",
+    period: periodParam,
+    codes: codes.length > 0 ? codes : undefined,
+    signal,
+    emit,
+    view,
+  }));
 }

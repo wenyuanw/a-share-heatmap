@@ -38,6 +38,7 @@ import { toast } from "sonner";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 
+import { useHeatmapSeed } from "@/hooks/use-heatmap-seed";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getMessages, type Locale } from "@/lib/i18n";
@@ -68,13 +69,11 @@ import {
   periodDataUnavailableCode,
   watchlistMaxCount,
   watchlistUniverseKey,
-  getBundledSnapshotTreemap,
   type HeatmapPeriodKey,
+  type HeatmapStockNode,
   type HeatmapUniverse,
-  type MarketKey,
-  type MarketOverviewResponse,
   type TreemapResponse,
-} from "@/lib/market-heatmap";
+} from "@/lib/heatmap-model";
 import {
   parseStoredWatchlist,
   parseWatchlistExportPayload,
@@ -86,6 +85,7 @@ import { useHeatmapWebMcp } from "@/hooks/use-heatmap-webmcp";
 import { useHeatmapViewData } from "@/hooks/use-heatmap-view-data";
 import { GitHubMark } from "@/components/heatmap/github-mark";
 import { InspectorHeaderSparkline, InspectorSortControls } from "@/components/heatmap/inspector-parts";
+import { StockList } from "@/components/heatmap/stock-list";
 import { MobileStockSheet } from "@/components/heatmap/mobile-stock-sheet";
 import { HeatmapLoadingOverlay } from "@/components/heatmap/loading-overlay";
 import { RewardTipTrigger } from "@/components/heatmap/reward-tip";
@@ -126,7 +126,6 @@ import {
   minZoom,
   mobileMaxZoom,
   periodStorageKey,
-  progressiveQuoteCommitIntervalMs,
   refreshIntervalStorageKey,
   risingOnlyValue,
   themeColors,
@@ -176,13 +175,13 @@ import {
   binaryTreemap,
   buildSectorVisualStats,
   countStockTrends,
-  createEmptyWatchlistTreemap,
   filterTreemapByStockPredicate,
   groupStocksBySubBoard,
   sectorStatsKey,
   weightedAverageChange,
 } from "@/components/heatmap/treemap";
 import {
+  clearTextWidthCache,
   drawSectorHeaderLabel,
   drawSectorThumbnailLabel,
   drawStockLabel,
@@ -191,9 +190,7 @@ import {
 import {
   canvasToBlob,
   loadShareLogoRaster,
-  readQuoteStream,
   useIsMobile,
-  usePollWhileVisible,
 } from "@/components/heatmap/stream";
 import { clamp } from "@/lib/utils";
 import { addShareBackground } from "@/components/heatmap/share-background";
@@ -206,10 +203,7 @@ import {
   type InspectorSortKey,
   type InspectorStockItem,
   type MarketOverview,
-  type MarketSummary,
-  type PendingQuoteCommit,
   type PriceColorMode,
-  type QuoteMap,
   type ScreenshotPreview,
   type ShareLogoRaster,
   type SettingsTab,
@@ -237,7 +231,12 @@ const SettingsDrawer = dynamic(
   { ssr: false }
 );
 
-export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
+const noStocks: HeatmapStockNode[] = [];
+
+export function MarketHeatmap({ locale: initialLocale, seedVersion }: {
+  locale: Locale;
+  seedVersion: string;
+}) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const inspectorListRef = useRef<HTMLDivElement | null>(null);
@@ -263,17 +262,6 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
   const watchlistCodes = useMemo(() => watchlist.map((item) => item.code), [watchlist]);
   const isWatchlist = market === watchlistUniverseKey;
-  const quoteQueryKey = `${market}:${period}:${isWatchlist ? watchlistCodes.join(",") : ""}`;
-  const {
-    treemapData, setTreemapData,
-    quotes, setQuotes,
-    settledQuotes, setSettledQuotes,
-    quoteLoadProgress, setQuoteLoadProgress,
-    dataSource, setDataSource,
-    updatedAt, setUpdatedAt,
-    loading, setLoading,
-    error, setError,
-  } = useHeatmapViewData(quoteQueryKey);
   const [boardFilter, setBoardFilter] = useState<string[]>([]);
   const [trendFilter, setTrendFilter] = useState(allTrendsValue);
   const [changeRangeFilter, setChangeRangeFilter] = useState<ChangeRangeFilter>(emptyChangeRangeFilter);
@@ -286,15 +274,22 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
   const [heatmapBordersUrlOverride, setHeatmapBordersUrlOverride] = useState<boolean | null>(null);
   const heatmapBorders = heatmapBordersUrlOverride ?? heatmapBordersPreference;
   const [refreshIntervalSeconds, setRefreshIntervalSeconds] = useState(defaultRefreshIntervalSeconds);
-  const [marketSummaries, setMarketSummaries] = useState<Partial<Record<MarketKey, MarketSummary>>>({});
-  // The bundled sample snapshot is fetched once on mount and reused as an instant
-  // pre-preference fallback so the very first render can already paint a full Canvas.
-  const [initialSnapshot] = useState<TreemapResponse | null>(() => getBundledSnapshotTreemap());
-  const periodDataUnavailable = error === periodDataUnavailableCode;
+  const seed = useHeatmapSeed(seedVersion);
+  const initialSnapshot = seed?.tree ?? null;
+  const seedStocks = seed?.stocks ?? noStocks;
   const [refreshRequestId, setRefreshRequestId] = useState(0);
+  const {
+    treemapData, quotes, settledQuotes, quoteLoadProgress, dataSource, updatedAt,
+    loading, error, marketSummaries, summaryStatus,
+  } = useHeatmapViewData({
+    enabled: preferencesReady && seed !== undefined, market, period, watchlistCodes, seedStocks,
+    seedVersion: seed ? seedVersion : "",
+    refreshIntervalSeconds, refreshRequestId, errorMessage: messages.errorLoad,
+  });
+  const periodDataUnavailable = error === periodDataUnavailableCode;
   // Set once the Canvas has painted the bundled sample — from then on the sample
   // stays visible instead of being masked by the full-screen loading overlay.
-  const [samplePainted, setSamplePainted] = useState(false);;
+  const [samplePainted, setSamplePainted] = useState(false);
 
   const [canvasSize, setCanvasSize] = useState({ width: 1200, height: 760 });
   const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
@@ -367,12 +362,6 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
   const lastStockRectsRef = useRef<StockRect[]>([]);
   const lastBoardRectsRef = useRef<BoardRect[]>([]);
   const lastSubBoardRectsRef = useRef<SubBoardRect[]>([]);
-  const quoteStreamRef = useRef<{ key: string; controller: AbortController } | null>(null);
-  const marketSummaryControllerRef = useRef<AbortController | null>(null);
-  const pendingQuoteCommitRef = useRef<PendingQuoteCommit | null>(null);
-  const quoteCommitTimerRef = useRef<number | null>(null);
-  const quoteCommitFrameRef = useRef<number | null>(null);
-  const lastQuoteCommitAtRef = useRef(0);
   const sidebarFilterTriggerRef = useRef<HTMLButtonElement>(null);
   const filterTriggerRefs = useMemo(() => [sidebarFilterTriggerRef], []);
   const filterHoverOpenTimerRef = useRef<number | null>(null);
@@ -822,237 +811,6 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
 
   const watchlistCodeSet = useMemo(() => new Set(watchlistCodes), [watchlistCodes]);
 
-  const clearScheduledQuoteCommit = useCallback(() => {
-    if (quoteCommitTimerRef.current !== null) {
-      window.clearTimeout(quoteCommitTimerRef.current);
-      quoteCommitTimerRef.current = null;
-    }
-    if (quoteCommitFrameRef.current !== null) {
-      window.cancelAnimationFrame(quoteCommitFrameRef.current);
-      quoteCommitFrameRef.current = null;
-    }
-  }, []);
-
-  const flushPendingQuoteCommit = useCallback(() => {
-    const pending = pendingQuoteCommitRef.current;
-    if (!pending) {
-      return;
-    }
-
-    pendingQuoteCommitRef.current = null;
-    lastQuoteCommitAtRef.current = window.performance.now();
-    setQuotes((current) => ({ ...current, ...pending.quotes }));
-    setQuoteLoadProgress({
-      active: true,
-      loadedCount: pending.loadedCount,
-      totalCount: pending.totalCount,
-    });
-    if (pending.updatedAt) {
-      setUpdatedAt(pending.updatedAt);
-    }
-    setDataSource((current) => (current === "direct" ? current : "stale"));
-  }, [setDataSource, setQuoteLoadProgress, setQuotes, setUpdatedAt]);
-
-  const scheduleQuoteCommit = useCallback(
-    (immediate = false) => {
-      if (quoteCommitTimerRef.current !== null || quoteCommitFrameRef.current !== null) {
-        return;
-      }
-
-      const queueFrame = () => {
-        quoteCommitTimerRef.current = null;
-        if (quoteCommitFrameRef.current !== null) {
-          return;
-        }
-        quoteCommitFrameRef.current = window.requestAnimationFrame(() => {
-          quoteCommitFrameRef.current = null;
-          flushPendingQuoteCommit();
-        });
-      };
-
-      const elapsed = window.performance.now() - lastQuoteCommitAtRef.current;
-      const delay = immediate ? 0 : Math.max(0, progressiveQuoteCommitIntervalMs - elapsed);
-      if (delay === 0) {
-        queueFrame();
-        return;
-      }
-
-      quoteCommitTimerRef.current = window.setTimeout(queueFrame, delay);
-    },
-    [flushPendingQuoteCommit]
-  );
-
-  const fetchTreemap = useCallback(
-    async (
-      nextMarket: HeatmapUniverse,
-      nextPeriod: HeatmapPeriodKey,
-      codes: string[],
-      signal: AbortSignal
-    ) => {
-      const params = new URLSearchParams({ period: nextPeriod });
-      if (nextMarket === watchlistUniverseKey) {
-        params.set("codes", codes.join(","));
-      } else {
-        params.set("market", nextMarket);
-      }
-      const response = await fetch(`/api/heatmap/treemap?${params.toString()}`, { signal });
-      if (!response.ok) {
-        if (response.status === 503) throw new Error(periodDataUnavailableCode);
-        throw new Error(messages.errorLoad);
-      }
-      return (await response.json()) as TreemapResponse;
-    },
-    [messages.errorLoad]
-  );
-
-  const fetchProgressiveQuotes = useCallback(
-    async (
-      nextMarket: HeatmapUniverse,
-      nextPeriod: HeatmapPeriodKey,
-      codes: string[],
-      refreshId: number
-    ) => {
-      if (nextMarket === watchlistUniverseKey) {
-        if (codes.length === 0) {
-          setQuotes({});
-          setSettledQuotes({});
-          setQuoteLoadProgress(null);
-          return;
-        }
-      }
-
-      const requestKey = `${nextMarket}:${nextPeriod}:${codes.join(",")}:${refreshId}`;
-      if (quoteStreamRef.current?.key === requestKey) {
-        return;
-      }
-
-      quoteStreamRef.current?.controller.abort();
-      clearScheduledQuoteCommit();
-      pendingQuoteCommitRef.current = null;
-      lastQuoteCommitAtRef.current = 0;
-      const controller = new AbortController();
-      quoteStreamRef.current = { key: requestKey, controller };
-      setQuoteLoadProgress({ active: true, loadedCount: 0, totalCount: 0 });
-
-      const params = new URLSearchParams({ period: nextPeriod });
-      if (nextMarket === watchlistUniverseKey) {
-        params.set("codes", codes.join(","));
-      } else {
-        params.set("market", nextMarket);
-      }
-
-      const receivedQuotes: QuoteMap = {};
-      let hasReceivedQuotes = false;
-      let completed = false;
-
-      try {
-        const response = await fetch(`/api/heatmap/quotes/stream?${params.toString()}`, {
-          signal: controller.signal,
-          cache: "no-store",
-        });
-        if (!response.ok) {
-          throw new Error(messages.errorLoad);
-        }
-
-        await readQuoteStream(response, (event) => {
-          if (controller.signal.aborted) return;
-          if (event.type === "start") {
-            setQuoteLoadProgress({ active: true, loadedCount: 0, totalCount: event.totalCount });
-            return;
-          }
-
-          if (event.type === "quotes") {
-            const isFirstBatch = !hasReceivedQuotes;
-            hasReceivedQuotes = true;
-            Object.assign(receivedQuotes, event.quotes);
-            const pending = pendingQuoteCommitRef.current ?? {
-              quotes: {},
-              loadedCount: event.loadedCount,
-              totalCount: event.totalCount,
-              updatedAt: "",
-            };
-            Object.assign(pending.quotes, event.quotes);
-            pending.loadedCount = event.loadedCount;
-            pending.totalCount = event.totalCount;
-            pending.updatedAt = event.updatedAt || pending.updatedAt;
-            pendingQuoteCommitRef.current = pending;
-            scheduleQuoteCommit(isFirstBatch);
-            return;
-          }
-
-          if (event.type === "complete") {
-            completed = true;
-            clearScheduledQuoteCommit();
-            flushPendingQuoteCommit();
-            setSettledQuotes((current) => ({ ...current, ...receivedQuotes }));
-            setQuoteLoadProgress({
-              active: false,
-              loadedCount: event.loadedCount,
-              totalCount: event.totalCount,
-            });
-            if (event.updatedAt) {
-              setUpdatedAt(event.updatedAt);
-            }
-            setDataSource(event.source);
-            setError((current) => current === periodDataUnavailableCode ? current : null);
-            return;
-          }
-
-          throw new Error(
-            event.message === periodDataUnavailableCode ? periodDataUnavailableCode : messages.errorLoad
-          );
-        });
-
-        if (!completed && !controller.signal.aborted) {
-          throw new Error(messages.errorLoad);
-        }
-      } catch (streamError) {
-        if (controller.signal.aborted) {
-          return;
-        }
-        clearScheduledQuoteCommit();
-        flushPendingQuoteCommit();
-        setQuoteLoadProgress((current) =>
-          current ? { ...current, active: false } : current
-        );
-        throw streamError;
-      } finally {
-        if (quoteStreamRef.current?.controller === controller) {
-          quoteStreamRef.current = null;
-        }
-      }
-    },
-    [clearScheduledQuoteCommit, flushPendingQuoteCommit, messages.errorLoad, scheduleQuoteCommit,
-      setDataSource, setError, setQuoteLoadProgress, setQuotes, setSettledQuotes, setUpdatedAt]
-  );
-
-  const fetchMarketSummaries = useCallback(async (nextPeriod: HeatmapPeriodKey) => {
-    marketSummaryControllerRef.current?.abort();
-    const controller = new AbortController();
-    marketSummaryControllerRef.current = controller;
-    const response = await fetch(`/api/heatmap/overview?period=${nextPeriod}`, {
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      throw new Error(messages.errorLoad);
-    }
-
-    const payload = (await response.json()) as MarketOverviewResponse;
-    const next: Partial<Record<MarketKey, MarketSummary>> = {};
-
-    for (const item of payload.markets) {
-      next[item.market] = {
-        changePct: item.changePct,
-        stockCount: item.stockCount,
-        updatedAt: item.updatedAt,
-      };
-    }
-
-    if (!controller.signal.aborted) {
-      setMarketSummaries(next);
-    }
-  }, [messages.errorLoad]);
-
   useEffect(() => {
     document.documentElement.classList.add("heatmap-page-active");
     document.body.classList.add("heatmap-page-active");
@@ -1064,15 +822,8 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
   }, []);
 
   const retryDataLoad = useCallback(() => {
-    setError(null);
     setRefreshRequestId((current) => current + 1);
-  }, [setError]);
-
-  useEffect(() => {
-    if (inspectorListRef.current) {
-      inspectorListRef.current.scrollTop = 0;
-    }
-  }, [activeBoardName, inspectorSortKey]);
+  }, []);
 
   useEffect(() => {
     refreshSize();
@@ -1164,118 +915,16 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
     };
   }, []);
 
-  // Overview includes every market, so switching markets or watchlist entries
-  // must retain it. Only a period change invalidates these values.
   useEffect(() => {
-    setMarketSummaries({});
-    return () => marketSummaryControllerRef.current?.abort();
-  }, [period]);
-
-  useEffect(() => {
-    quoteStreamRef.current?.controller.abort();
-    quoteStreamRef.current = null;
-    clearScheduledQuoteCommit();
-    pendingQuoteCommitRef.current = null;
-    lastQuoteCommitAtRef.current = 0;
-    setQuoteLoadProgress(null);
-
-    return () => {
-      quoteStreamRef.current?.controller.abort();
-      quoteStreamRef.current = null;
-      clearScheduledQuoteCommit();
-      pendingQuoteCommitRef.current = null;
-    };
-  }, [clearScheduledQuoteCommit, quoteQueryKey, setQuoteLoadProgress]);
-
-  useEffect(() => {
-    if (!preferencesReady) {
-      return;
-    }
-
-    const controller = new AbortController();
-
-    async function loadTreemap() {
-      setError(null);
-      setHoveredStockCode(null);
-      setHoveredBoardName(null);
-      setHoveredBoardTitleName(null);
-      setHoveredSubBoardName(null);
-      setSelectedStockCode(null);
-      setSelectedBoardName(null);
-      setSelectedSubBoardName(null);
-
-      if (market === watchlistUniverseKey && watchlistCodes.length === 0) {
-        setTreemapData(createEmptyWatchlistTreemap(period));
-        setQuotes({});
-        setUpdatedAt("");
-        setDataSource(null);
-        setLoading(false);
-        return;
-      }
-
-      setLoading(true);
-      setError(null);
-
-      try {
-        const payload = await fetchTreemap(market, period, watchlistCodes, controller.signal);
-        if (controller.signal.aborted) return;
-        // An archival fallback must not replace an already loaded live view.
-        setTreemapData((current) =>
-          payload.source === "fallback" && current && current.source !== "fallback" ? current : payload
-        );
-        if (payload.source === "fallback") {
-          setUpdatedAt((current) => current || payload.updatedAt);
-          setDataSource((current) => current ?? payload.source);
-        } else {
-          setUpdatedAt(payload.updatedAt);
-          setDataSource(payload.source);
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          setError(error instanceof Error ? error.message : messages.errorLoad);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    }
-
-    loadTreemap();
-
-    return () => {
-      controller.abort();
-    };
-  }, [fetchTreemap, market, messages.errorLoad, period, preferencesReady, refreshRequestId, watchlistCodes,
-    setDataSource, setError, setLoading, setQuotes, setTreemapData, setUpdatedAt]);
-
-  usePollWhileVisible(
-    useCallback(async () => {
-      if (!preferencesReady) {
-        return;
-      }
-      try {
-        await fetchProgressiveQuotes(market, period, watchlistCodes, refreshRequestId);
-      } catch (error) {
-        setError(error instanceof Error ? error.message : messages.errorLoad);
-      }
-    }, [fetchProgressiveQuotes, market, messages.errorLoad, period, preferencesReady, refreshRequestId, setError, watchlistCodes]),
-    refreshIntervalSeconds * 1000
-  );
-
-  usePollWhileVisible(
-    useCallback(async () => {
-      if (!preferencesReady) {
-        return;
-      }
-      try {
-        await fetchMarketSummaries(period);
-      } catch {
-        // Keep existing summaries if the refresh fails.
-      }
-    }, [fetchMarketSummaries, period, preferencesReady]),
-    refreshIntervalSeconds * 1000
-  );
+    if (!preferencesReady) return;
+    setHoveredStockCode(null);
+    setHoveredBoardName(null);
+    setHoveredBoardTitleName(null);
+    setHoveredSubBoardName(null);
+    setSelectedStockCode(null);
+    setSelectedBoardName(null);
+    setSelectedSubBoardName(null);
+  }, [market, period, preferencesReady, refreshRequestId, watchlistCodes]);
 
   useEffect(() => {
     if (!treemapData || boardFilter.length === 0) {
@@ -1548,11 +1197,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
 
   // Before live data arrives, fall back to the bundled sample snapshot so the canvas
   // always has a full heatmap to paint — even on the very first render.
-  const weightedTreemapData = useMemo(() => {
-    const fallback = market === "all" && period === "day" ? initialSnapshot : null;
-    const data = treemapData?.period === period ? treemapData : fallback;
-    return data && applySizeModeToTreemapData(data, settledQuotes, "marketCap");
-  }, [treemapData, period, market, initialSnapshot, settledQuotes]);
+  const weightedTreemapData = treemapData ?? (market === "all" && period === "day" ? initialSnapshot : null);
 
   const visibleTreemapData = useMemo<TreemapResponse | null>(() => {
     if (!weightedTreemapData) return null;
@@ -1644,6 +1289,9 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
     return result;
   }, [boardFilter, changeRangeFilter, settledQuotes, trendFilter, weightedTreemapData]);
 
+  const statsPending = visibleTreemapData?.source === "fallback" ||
+    (summaryStatus === "pending" && visibleTreemapData === treemapData);
+  const statsFromStocks = summaryStatus === "fromStocks" && visibleTreemapData === treemapData;
   const marketOverview = useMemo<MarketOverview | null>(() => {
     if (!visibleTreemapData || periodDataUnavailable || visibleTreemapData.period !== period) {
       return null;
@@ -1666,13 +1314,15 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
     [settledQuotes, sizeMode, visibleTreemapData]
   );
 
+  // Summary-only changes share nodes and must not lay out thousands of stocks again.
+  const sizedNodes = sizedTreemapData?.nodes;
   const sectorVisualStats = useMemo(
-    () => buildSectorVisualStats(sizedTreemapData, quotes),
-    [quotes, sizedTreemapData]
+    () => buildSectorVisualStats(sizedNodes ? { nodes: sizedNodes } : null, quotes),
+    [quotes, sizedNodes]
   );
 
   const layout = useMemo(() => {
-    if (!sizedTreemapData) {
+    if (!sizedNodes) {
       return {
         stockRects: [] as StockRect[],
         boardRects: [] as BoardRect[],
@@ -1685,7 +1335,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
     const stockRects: StockRect[] = [];
 
     const boardBoxes = binaryTreemap(
-      sizedTreemapData.nodes.map((board) => ({ item: board, value: board.value })),
+      sizedNodes.map((board) => ({ item: board, value: board.value })),
       0,
       0,
       canvasSize.width,
@@ -1853,7 +1503,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
     }
 
     return { stockRects, boardRects, subBoardRects };
-  }, [canvasSize.height, canvasSize.width, heatmapBorders, market, sizedTreemapData, thumbnailMode]);
+  }, [canvasSize.height, canvasSize.width, heatmapBorders, market, sizedNodes, thumbnailMode]);
 
   useEffect(() => {
     lastStockRectsRef.current = layout.stockRects;
@@ -2175,23 +1825,31 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
     };
   }, [inspectorStocks.length, inspectorStyle, isMobile, selectedBoardName]);
 
+  const stockColors = useMemo(() => layout.stockRects.map((stock) =>
+    getHeatColor(activeHeatTheme, quotes[stock.code]?.changePct ?? stock.changePct, priceColorMode, displayMode)
+  ), [activeHeatTheme, displayMode, layout.stockRects, priceColorMode, quotes]);
+
+  const zoomUntil = useRef(0);
+  const previewPainted = useRef(false);
+  const paintedQuotes = useRef(false);
   useEffect(() => {
+    document.fonts.addEventListener("loadingdone", clearTextWidthCache);
+    return () => document.fonts.removeEventListener("loadingdone", clearTextWidthCache);
+  }, []);
+
+  const paintCanvas = useCallback((preview: boolean) => {
     const canvas = canvasRef.current;
-    if (!canvas) {
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      const context = canvas.getContext("2d");
-      if (!context) {
-        return;
-      }
-
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
     const pixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
-    canvas.width = Math.floor(canvasSize.width * pixelRatio);
-    canvas.height = Math.floor(canvasSize.height * pixelRatio);
-    canvas.style.width = `${canvasSize.width}px`;
-    canvas.style.height = `${canvasSize.height}px`;
+    const width = Math.floor(canvasSize.width * pixelRatio);
+    const height = Math.floor(canvasSize.height * pixelRatio);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const cssWidth = canvasSize.width + "px";
+    const cssHeight = canvasSize.height + "px";
+    if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
+    if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
 
     const background = context.createLinearGradient(0, 0, canvas.width, canvas.height);
     background.addColorStop(0, heatmapCanvasTheme.backgroundStart);
@@ -2229,11 +1887,11 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
     }
 
     if (!thumbnailMode) {
-      for (const stock of layout.stockRects) {
+      for (let index = 0; index < layout.stockRects.length; index++) {
+        const stock = layout.stockRects[index];
         if (!intersectsBounds(stock, viewportBounds)) continue;
         const quote = quotes[stock.code];
-        const changePct = quote?.changePct ?? stock.changePct;
-        context.fillStyle = getHeatColor(activeHeatTheme, changePct, priceColorMode, displayMode);
+        context.fillStyle = stockColors[index];
         context.fillRect(stock.x, stock.y, stock.width, stock.height);
 
         const isHighlighted = !heatmapBorders && highlightedStock?.code === stock.code;
@@ -2253,7 +1911,11 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
           }
         }
 
-        drawStockLabel(context, stock, view.scale, isHighlighted, quote);
+        // During zoom keep the selected stock and easily readable labels.
+        // The final frame and exports always use the full label rules.
+        if (!preview || isHighlighted || (stock.width * view.scale >= 58 && stock.height * view.scale >= 20)) {
+          drawStockLabel(context, stock, view.scale, isHighlighted, quote);
+        }
       }
     }
 
@@ -2393,13 +2055,15 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
 
     context.restore();
 
-    // First successful paint of any data makes the sample Canvas authoritative —
-    // hide the full-screen loading overlay from then on so it never masks the bars.
-      setSamplePainted(true);
-    });
-
-    return () => window.cancelAnimationFrame(frame);
+    previewPainted.current = preview;
+    if (!paintedQuotes.current && layout.stockRects.length && Object.keys(quotes).length > 0) {
+      paintedQuotes.current = true;
+      performance.clearMarks("heatmap:first-quotes-painted");
+      performance.mark("heatmap:first-quotes-painted");
+    }
+    if (layout.boardRects.length) setSamplePainted(true);
   }, [
+    stockColors,
     canvasSize.height,
     canvasSize.width,
     activeBoardName,
@@ -2425,6 +2089,24 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
     view.x,
     view.y,
   ]);
+
+  useEffect(() => {
+    let settle: number | undefined;
+    let frame = window.requestAnimationFrame(() => {
+      const remaining = zoomUntil.current - performance.now();
+      const preview = remaining > 0 && !thumbnailMode && view.scale > 1;
+      paintCanvas(preview);
+      if (preview) {
+        settle = window.setTimeout(() => {
+          frame = window.requestAnimationFrame(() => paintCanvas(false));
+        }, remaining);
+      }
+    });
+    return () => {
+      window.clearTimeout(settle);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [paintCanvas, thumbnailMode, view.scale]);
 
   const toWorldPoint = useCallback(
     (screenX: number, screenY: number) => ({
@@ -2639,6 +2321,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
       const cursorX = event.clientX - bounds.left;
       const cursorY = event.clientY - bounds.top;
 
+      zoomUntil.current = performance.now() + 150;
       setView((current) => {
         const step = event.deltaY < 0 ? 0.16 : -0.16;
         const nextScale = clamp(current.scale + step, minZoom, maxZoom);
@@ -2866,6 +2549,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
           return;
         }
 
+        zoomUntil.current = performance.now() + 150;
         const ratio = currentDistance / state.startDistance;
         const nextScale = clamp(state.startScale * ratio, minZoom, maxZoom);
         const rawX = state.pinchCenterX - state.pinchWorldX * nextScale;
@@ -2926,7 +2610,11 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
     function onTouchEnd(event: TouchEvent) {
       const state = touchStateRef.current;
 
-      if (state.mode === "tap" && !state.moved && Date.now() - state.startTs < 350) {
+      if (event.type === "touchend" && state.mode === "tap" && !state.moved && Date.now() - state.startTs < 350) {
+        // A synthetic click after opening the sheet can hit its backdrop and immediately close it.
+        if (isMobile && event.cancelable) {
+          event.preventDefault();
+        }
         const now = Date.now();
         const sinceLastTap = now - state.lastTapTs;
         const tapDistance = Math.hypot(
@@ -2940,9 +2628,6 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
           state.lastTapX = 0;
           state.lastTapY = 0;
           if (consumed) {
-            // The canvas already has `touch-action: none`, which suppresses
-            // the browser's default double-tap-zoom, so we don't need to
-            // call preventDefault here (the touchend listener is passive).
             if (event.touches.length === 0) {
               state.mode = "idle";
               state.moved = false;
@@ -2977,7 +2662,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
 
     canvas.addEventListener("touchstart", onTouchStart, { passive: false });
     canvas.addEventListener("touchmove", onTouchMove, { passive: false });
-    canvas.addEventListener("touchend", onTouchEnd, { passive: true });
+    canvas.addEventListener("touchend", onTouchEnd, { passive: false });
     canvas.addEventListener("touchcancel", onTouchEnd, { passive: true });
 
     return () => {
@@ -2986,7 +2671,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
       canvas.removeEventListener("touchend", onTouchEnd);
       canvas.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [canvasSize.height, canvasSize.width, handleCanvasDoubleTap, handleCanvasTap, maxZoom]);
+  }, [canvasSize.height, canvasSize.width, handleCanvasDoubleTap, handleCanvasTap, isMobile, maxZoom]);
 
   const onDoubleClick = useCallback(
     (event: ReactMouseEvent<HTMLCanvasElement>) => {
@@ -3102,6 +2787,10 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
 
     try {
       // Freeze the chart before loading assets so both variants share one snapshot.
+      if (previewPainted.current || zoomUntil.current > performance.now()) {
+        zoomUntil.current = 0;
+        paintCanvas(false);
+      }
       const snapshotCanvas = document.createElement("canvas");
       snapshotCanvas.width = sourceCanvas.width;
       snapshotCanvas.height = sourceCanvas.height;
@@ -3231,10 +2920,11 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
       }
       if (isCurrentRequest()) setSharePending(false);
     }
-  }, [canvasSize.width, isLightMode, market, messages, period, updatedAt]);
+  }, [canvasSize.width, isLightMode, market, messages, paintCanvas, period, updatedAt]);
 
   useHeatmapWebMcp({
-    enabled: preferencesReady,
+    enabled: preferencesReady && seed !== undefined,
+    seedStocks,
     market,
     period,
     boardFilter,
@@ -3820,7 +3510,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                         className={cn("mt-1 font-semibold tabular-nums", isEnglish ? "text-[13px]" : "text-base")}
                         style={{ color: riseTextColor }}
                       >
-                        {formatCount(marketOverview.advanceCount, locale)}
+                        {statsPending ? "—" : formatCount(marketOverview.advanceCount, locale)}
                       </p>
                     </div>
                     <div className="flex min-w-0 flex-col items-center text-center">
@@ -3833,7 +3523,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                         {messages.legendFlat}
                       </p>
                       <p className={cn("mt-1 font-semibold tabular-nums text-foreground", isEnglish ? "text-[13px]" : "text-base")}>
-                        {formatCount(marketOverview.flatCount, locale)}
+                        {statsPending ? "—" : formatCount(marketOverview.flatCount, locale)}
                       </p>
                     </div>
                     <div className="flex min-w-0 flex-col items-center text-center">
@@ -3847,7 +3537,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                         className={cn("mt-1 font-semibold tabular-nums", isEnglish ? "text-[13px]" : "text-base")}
                         style={{ color: fallTextColor }}
                       >
-                        {formatCount(marketOverview.declineCount, locale)}
+                        {statsPending ? "—" : formatCount(marketOverview.declineCount, locale)}
                       </p>
                     </div>
                   </div>
@@ -3868,7 +3558,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                           isEnglish ? "text-[11.5px] sm:text-[12px]" : "text-[13px] sm:text-[14px]"
                         )}
                       >
-                        {formatTurnoverAmount(marketOverview.turnoverAmount, locale)}
+                        {statsPending ? "—" : formatTurnoverAmount(marketOverview.turnoverAmount, locale)}
                       </p>
                     </div>
                     <div className="flex min-w-0 flex-col">
@@ -3899,7 +3589,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                                   )}
                                   style={turnoverTrendColor ? { color: turnoverTrendColor } : undefined}
                                 >
-                                  {turnoverTrendLabel}
+                                  {statsPending || statsFromStocks ? "—" : turnoverTrendLabel}
                                 </span>
                               </div>
                             ) : (
@@ -3912,7 +3602,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                                   )}
                                   style={turnoverTrendColor ? { color: turnoverTrendColor } : undefined}
                                 >
-                                  {turnoverTrendLabel}
+                                  {statsPending || statsFromStocks ? "—" : turnoverTrendLabel}
                                 </span>
                               </p>
                             )}
@@ -3924,7 +3614,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                               )}
                               style={turnoverTrendColor ? { color: turnoverTrendColor } : undefined}
                             >
-                              {formatTurnoverAmount(Math.abs(marketOverview.turnoverDelta), locale)}
+                              {statsPending || statsFromStocks ? "—" : formatTurnoverAmount(Math.abs(marketOverview.turnoverDelta), locale)}
                             </p>
                           </>
                         );
@@ -3932,6 +3622,9 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                     </div>
                   </div>
 
+                  {statsFromStocks && (
+                    <p className="mt-1 text-[10px] text-muted-foreground">{messages.stockSummaryLabel}</p>
+                  )}
                   {treemapData?.source === "fallback" && (
                     <p
                       className={cn(
@@ -4211,12 +3904,15 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                           onChange={setInspectorSortKey}
                         />
                       </div>
-                      <div
-                        ref={inspectorListRef}
+                      <StockList
+                        key={JSON.stringify([activeBoardName, inspectorSortKey])}
+                        listRef={inspectorListRef}
+                        items={inspectorStocks}
                         className="overflow-y-auto"
-                        style={{ maxHeight: Math.max(140, inspectorStyle.maxHeight - 320) }}
+                        maxHeight={Math.max(140, inspectorStyle.maxHeight - 320)}
+                        estimatedRowHeight={33}
                       >
-                        {inspectorStocks.map((stock) => {
+                        {(stock, loadImage) => {
                           const isActive = stock.active;
                           const isWatchlisted = watchlistCodeSet.has(stock.code);
 
@@ -4239,7 +3935,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                               <div className="flex min-w-0 items-center gap-1">
                                 <span
                                   className={cn(
-                                    "min-w-0 font-medium leading-[1.2] [word-break:keep-all]",
+                                    "min-w-0 font-medium leading-[1.2] whitespace-nowrap",
                                     isActive && isLightMode && "font-semibold text-slate-900",
                                     isActive && !isLightMode && "font-semibold text-slate-100"
                                   )}
@@ -4258,7 +3954,7 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                                 )}
                               </div>
                               <img
-                                src={getSparklineUrl(stock.code)}
+                                src={loadImage ? getSparklineUrl(stock.code) : undefined}
                                 alt=""
                                 className="h-5 w-full object-contain"
                                 loading="lazy"
@@ -4289,8 +3985,8 @@ export function MarketHeatmap({ locale: initialLocale }: { locale: Locale }) {
                               </span>
                             </div>
                           );
-                        })}
-                      </div>
+                        }}
+                      </StockList>
                     </div>
                   </>
                 )}

@@ -189,7 +189,7 @@ export function sectorStatsKey(boardName: string, subBoardName: string) {
 }
 
 export function buildSectorVisualStats(
-  data: TreemapResponse | null,
+  data: Pick<TreemapResponse, "nodes"> | null,
   quotes: QuoteMap
 ): {
   boards: Map<string, SectorVisualStats>;

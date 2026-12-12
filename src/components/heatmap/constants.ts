@@ -1,4 +1,4 @@
-import { heatmapPeriodKeys, marketKeys, type HeatmapPeriodKey, type MarketKey } from "@/lib/market-heatmap";
+import { heatmapPeriodKeys, marketKeys, type HeatmapPeriodKey, type MarketKey } from "@/lib/heatmap-model";
 
 import type { ChangeRangeFilter, DisplayMode, QuoteMap, ThemeColorKey } from "./types";
 

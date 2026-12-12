@@ -33,12 +33,35 @@ export function drawClippedText(
   context.restore();
 }
 
+// Stock and sector labels reuse the same fonts for many hover/pan frames.
+// Width does not depend on text alignment, canvas translation or baseline.
+let widthCaches = new WeakMap<CanvasRenderingContext2D, Map<string, number>>();
+
+export function clearTextWidthCache() {
+  widthCaches = new WeakMap();
+}
+
+function measureWidth(context: CanvasRenderingContext2D, text: string) {
+  let cache = widthCaches.get(context);
+  if (!cache) {
+    cache = new Map();
+    widthCaches.set(context, cache);
+  }
+  const key = context.font + "\0" + text;
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+  const width = context.measureText(text).width;
+  if (cache.size >= 8192) cache.clear();
+  cache.set(key, width);
+  return width;
+}
+
 export function fitTextToWidth(context: CanvasRenderingContext2D, text: string, maxWidth: number) {
   if (maxWidth <= 0 || text.length === 0) {
     return "";
   }
 
-  if (context.measureText(text).width <= maxWidth) {
+  if (measureWidth(context, text) <= maxWidth) {
     return text;
   }
 
@@ -50,7 +73,7 @@ export function fitTextToWidth(context: CanvasRenderingContext2D, text: string, 
     const mid = Math.floor((low + high) / 2);
     const candidate = text.slice(0, mid);
 
-    if (context.measureText(candidate).width <= maxWidth) {
+    if (measureWidth(context, candidate) <= maxWidth) {
       best = candidate;
       low = mid + 1;
     } else {
@@ -63,7 +86,7 @@ export function fitTextToWidth(context: CanvasRenderingContext2D, text: string, 
   }
 
   const firstCharacter = text.slice(0, 1);
-  return context.measureText(firstCharacter).width <= maxWidth ? firstCharacter : "";
+  return measureWidth(context, firstCharacter) <= maxWidth ? firstCharacter : "";
 }
 
 export function fitFontSizeToWidth(
@@ -79,7 +102,7 @@ export function fitFontSizeToWidth(
   }
 
   context.font = heatmapFont(weight, preferredSize);
-  const preferredWidth = context.measureText(text).width;
+  const preferredWidth = measureWidth(context, text);
 
   if (preferredWidth <= maxWidth) {
     return preferredSize;
@@ -188,8 +211,8 @@ export function drawSectorHeaderLabel(
 
   context.textBaseline = "middle";
   context.font = heatmapFont(650, statsFontSize);
-  const trendWidth = context.measureText(trendText).width;
-  const changeWidth = context.measureText(changeText).width;
+  const trendWidth = measureWidth(context, trendText);
+  const changeWidth = measureWidth(context, changeText);
   const statsGap = compact ? 5 : 7;
   // Rise/fall counts stay on top-level sector headers only; sub-sector headers keep just the change.
   const canShowTrend =
@@ -424,6 +447,7 @@ export function drawStockLabel(
   const changePct = quote?.changePct ?? stock.changePct;
   const displayWidth = stock.width * zoomScale;
   const displayHeight = stock.height * zoomScale;
+  if (displayWidth < 30 || displayHeight < 12) return;
   const screenUnit = 1 / zoomScale;
   const clipPaddingPx = displayWidth > 110 ? 5 : displayWidth > 54 ? 3 : 2;
   const textInsetXPx = displayWidth > 110 ? 6 : displayWidth > 54 ? 4 : 3;
@@ -435,13 +459,12 @@ export function drawStockLabel(
   const clipHeight = Math.max(0, stock.height - clipPadding * 2);
 
   // Cells too small for legible text stay blank; zooming in reveals their labels.
-  if (displayWidth < 30 || displayHeight < 12 || clipWidth <= 2 || clipHeight <= 2) {
+  if (clipWidth <= 2 || clipHeight <= 2) {
     return;
   }
 
   const hasLargeLabel = displayWidth >= 108 && displayHeight >= 58;
   const hasStackedLabel = displayWidth >= 28 && displayHeight >= 20;
-  const hasInlineLabel = displayWidth >= 30 && displayHeight >= 12;
   const titleWeight = highlighted ? 800 : 700;
   const detailWeight = highlighted ? 750 : 650;
 
@@ -555,49 +578,46 @@ export function drawStockLabel(
       return;
     }
 
-    if (hasInlineLabel) {
-      const fontSize =
-        clamp(Math.floor(Math.min(displayWidth * 0.18, displayHeight * 0.68)), 6.5, 11) * screenUnit;
-      const changeText = formatCompactChange(changePct);
-      const gap = 3 * screenUnit;
+    const fontSize =
+      clamp(Math.floor(Math.min(displayWidth * 0.18, displayHeight * 0.68)), 6.5, 11) * screenUnit;
+    const changeText = formatCompactChange(changePct);
+    const gap = 3 * screenUnit;
 
-      context.textAlign = "left";
-      context.textBaseline = "middle";
-      context.font = heatmapFont(detailWeight, fontSize);
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.font = heatmapFont(detailWeight, fontSize);
 
-      const changeWidth = context.measureText(changeText).width;
-      const canShowChange = displayWidth >= 32 && changeWidth + gap < clipWidth * 0.72;
-      const nameMaxWidth = canShowChange ? Math.max(0, clipWidth - changeWidth - gap) : clipWidth;
-      const fittedName = fitTextToWidth(context, stock.name, nameMaxWidth);
-      const labelY = stock.y + stock.height / 2 + fontSize * 0.06;
+    const changeWidth = measureWidth(context, changeText);
+    const canShowChange = displayWidth >= 32 && changeWidth + gap < clipWidth * 0.72;
+    const nameMaxWidth = canShowChange ? Math.max(0, clipWidth - changeWidth - gap) : clipWidth;
+    const fittedName = fitTextToWidth(context, stock.name, nameMaxWidth);
+    const labelY = stock.y + stock.height / 2 + fontSize * 0.06;
 
-      if (fittedName) {
-        drawClippedText(
-          context,
-          fittedName,
-          stock.x + textInsetX,
-          labelY,
-          stock.x + clipPadding,
-          stock.y + clipPadding,
-          clipWidth,
-          clipHeight
-        );
-      }
+    if (fittedName) {
+      drawClippedText(
+        context,
+        fittedName,
+        stock.x + textInsetX,
+        labelY,
+        stock.x + clipPadding,
+        stock.y + clipPadding,
+        clipWidth,
+        clipHeight
+      );
+    }
 
-      if (canShowChange) {
-        context.textAlign = "right";
-        drawClippedText(
-          context,
-          changeText,
-          stock.x + stock.width - textInsetX,
-          labelY,
-          stock.x + clipPadding,
-          stock.y + clipPadding,
-          clipWidth,
-          clipHeight
-        );
-      }
-      return;
+    if (canShowChange) {
+      context.textAlign = "right";
+      drawClippedText(
+        context,
+        changeText,
+        stock.x + stock.width - textInsetX,
+        labelY,
+        stock.x + clipPadding,
+        stock.y + clipPadding,
+        clipWidth,
+        clipHeight
+      );
     }
   } finally {
     context.restore();

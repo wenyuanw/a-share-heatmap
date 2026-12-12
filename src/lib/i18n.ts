@@ -159,7 +159,7 @@ export const messages = {
       settingsRefreshIntervalLabel: "Auto refresh",
       settingsRefreshIntervalUnit: "sec",
       settingsRefreshIntervalHint:
-        "Quotes auto-refresh while the page is visible. Range {min}–{max} seconds; changes apply immediately and refetch once.",
+        "Refresh every {min}–{max} seconds while visible. Changes refresh immediately. At the default interval, unchanged quotes are checked once a minute outside trading hours.",
       boardTrendCounts: "↑{advance} ↓{decline}",
       comparedToYesterdayLabel: "Vs Yesterday",
       turnoverIncreaseLabel: "Higher Volume",
@@ -167,6 +167,7 @@ export const messages = {
       turnoverFlatLabel: "Unchanged",
       boardCountLabel: "Sectors",
       fallbackDataLabel: "Sample snapshot",
+      stockSummaryLabel: "Based on the stocks shown",
       sampleDataLabel: "Sample data",
       operationTipsTitle: "Tips",
       tipAreaMarketCap: "· Area shows float market cap",
@@ -511,7 +512,7 @@ export const messages = {
       settingsRefreshIntervalLabel: "自动刷新",
       settingsRefreshIntervalUnit: "秒",
       settingsRefreshIntervalHint:
-        "页面可见时自动刷新行情，范围 {min}–{max} 秒；修改后立即生效并马上刷新一次。",
+        "页面可见时每 {min}–{max} 秒刷新，修改后立即刷新一次。使用默认间隔时，休市且行情不变会改为每分钟检查一次。",
       boardTrendCounts: "涨{advance} 跌{decline}",
       comparedToYesterdayLabel: "比昨日",
       turnoverIncreaseLabel: "放量",
@@ -519,6 +520,7 @@ export const messages = {
       turnoverFlatLabel: "持平",
       boardCountLabel: "板块数",
       fallbackDataLabel: "当前为样本快照",
+      stockSummaryLabel: "按图中个股汇总",
       sampleDataLabel: "样本数据",
       operationTipsTitle: "操作提示",
       tipAreaMarketCap: "· 面积代表流通市值",

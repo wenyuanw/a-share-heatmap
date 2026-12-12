@@ -2,57 +2,68 @@
 
 import { useEffect, useState } from "react";
 
+import { defaultRefreshIntervalSeconds } from "./constants";
 import type { QuoteStreamEvent, ShareLogoRaster } from "./types";
 
-export function usePollWhileVisible(task: () => void | Promise<void>, intervalMs: number) {
+// Keep the chosen cadence during active hours. Only a confirmed unchanged
+// response at the default interval permits backing off between sessions.
+export function nextPollDelay(intervalMs: number, unchanged: boolean, now: number) {
+  if (!unchanged || intervalMs !== defaultRefreshIntervalSeconds * 1000) return intervalMs;
+  const local = new Date(now + 8 * 3_600_000);
+  const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
+  const weekday = local.getUTCDay() > 0 && local.getUTCDay() < 6;
+  const resume = 13 * 60;
+  const morning = 9 * 60 + 15;
+  if (weekday && ((minute >= morning && minute < 11 * 60 + 30) || (minute >= resume && minute < 15 * 60 + 30))) {
+    return intervalMs;
+  }
+  const nextSession = minute < morning ? morning : resume;
+  if (weekday && minute < nextSession) {
+    return Math.min(60_000, (nextSession - minute) * 60_000 - now % 60_000);
+  }
+  return 60_000;
+}
+
+export function usePollWhileVisible(
+  task: (signal: AbortSignal) => Promise<boolean>,
+  intervalMs: number,
+  refreshRequestId: number
+) {
   useEffect(() => {
-    if (typeof document === "undefined") {
-      return;
-    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    let running = false;
+    let timer: number | undefined;
 
-    let cancelled = false;
-    let timer: number | null = null;
-
-    const run = () => {
-      if (cancelled) return;
-      Promise.resolve(task()).catch(() => {
-        /* Errors are handled by the task itself. */
-      });
-    };
-
-    const start = () => {
-      if (timer !== null) return;
-      timer = window.setInterval(run, intervalMs);
-    };
-
-    const stop = () => {
-      if (timer !== null) {
-        window.clearInterval(timer);
-        timer = null;
+    const run = async () => {
+      if (signal.aborted || running || document.hidden) return;
+      running = true;
+      const started = Date.now();
+      let unchanged = false;
+      try {
+        unchanged = await task(signal);
+      } finally {
+        running = false;
+        if (!signal.aborted && !document.hidden) {
+          const wait = nextPollDelay(intervalMs, unchanged, Date.now());
+          const elapsed = Date.now() - started;
+          timer = window.setTimeout(run, wait === intervalMs ? Math.max(0, wait - elapsed) : wait);
+        }
       }
     };
 
     const onVisibility = () => {
-      if (document.hidden) {
-        stop();
-      } else {
-        run();
-        start();
-      }
+      window.clearTimeout(timer);
+      if (!document.hidden) void run();
     };
-
-    if (!document.hidden) {
-      run();
-      start();
-    }
+    void run();
     document.addEventListener("visibilitychange", onVisibility);
-
     return () => {
-      cancelled = true;
-      stop();
+      controller.abort();
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [task, intervalMs]);
+  }, [task, intervalMs, refreshRequestId]);
 }
 
 export async function readQuoteStream(
@@ -75,21 +86,27 @@ export async function readQuoteStream(
     onEvent(JSON.parse(trimmed) as QuoteStreamEvent);
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
-      consumeLine(line);
-    }
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        consumeLine(line);
+      }
 
-    if (done) {
-      break;
+      if (done) {
+        break;
+      }
     }
+    consumeLine(buffer);
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
-
-  consumeLine(buffer);
 }
 
 export function useIsMobile() {

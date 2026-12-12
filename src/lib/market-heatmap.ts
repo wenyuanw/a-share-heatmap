@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { createQuoteView, diffQuoteView, sameQuote } from "./quote-delta";
+import { encodeHeatmapSeed } from "./heatmap-seed";
 import fallbackMarketSnapshot from "@/lib/data/market-heatmap-fallback.json";
 import subboardSnapshot from "@/lib/data/market-heatmap-subboards.json";
 import listingStatusSnapshot from "@/lib/data/stock-listing-status.json";
@@ -8,34 +12,17 @@ import {
   type Zza50ConstituentStatus,
 } from "@/lib/market-constituents";
 
-export const marketKeys = ["all", "sse", "szse", "hs300", "zza50", "zza500", "main", "cyb", "kcb"] as const;
+import {
+  heatmapPeriodKeys, marketKeys, groupStockNodes, PeriodDataUnavailableError,
+  type ExchangeCode, type HeatmapPeriodKey, type MarketKey, type MetricKey,
+  type MarketDataSource, type StockWeight, type HeatmapStockNode, type TreemapResponse,
+  type QuotesResponse, type QuoteValue, type ProgressiveQuoteEvent,
+  type MarketOverviewItem, type MarketOverviewResponse,
+} from "@/lib/heatmap-model";
+import { createStockDirectory } from "@/lib/stock-directory";
 
-export type MarketKey = (typeof marketKeys)[number];
-
-export const watchlistUniverseKey = "watchlist" as const;
-
-export type HeatmapUniverse = MarketKey | typeof watchlistUniverseKey;
-
-export const watchlistMaxCount = 80;
-
-export const metricKeys = ["1", "2", "3", "4", "5", "6"] as const;
-
-export type MetricKey = (typeof metricKeys)[number];
-
-export const heatmapPeriodKeys = ["day", "week", "month", "year"] as const;
-
-export type HeatmapPeriodKey = (typeof heatmapPeriodKeys)[number];
-
-export type MarketDataSource = "direct" | "fallback" | "stale";
-export const periodDataUnavailableCode = "PERIOD_DATA_UNAVAILABLE";
-
-export class PeriodDataUnavailableError extends Error {
-  constructor() {
-    super(periodDataUnavailableCode);
-  }
-}
-
-type ExchangeCode = "SH" | "SZ" | "BJ";
+export * from "@/lib/heatmap-model";
+export { parseStockCodeList, type StockSearchItem } from "@/lib/stock-directory";
 
 type RemoteQuoteValue = {
   price: number;
@@ -111,98 +98,6 @@ type StockSnapshot = {
   turnoverAmount?: number;
 };
 
-type StockWeight = {
-  value: number;
-  valueSource: "quote" | "snapshot" | "estimate";
-};
-
-export type HeatmapStockNode = StockWeight & {
-  code: string;
-  name: string;
-  boardName: string;
-  subBoardName: string;
-  exchange: ExchangeCode;
-  price: number;
-  changePct: number | null;
-  turnoverAmount: number;
-};
-
-export type HeatmapBoardNode = {
-  code: string;
-  name: string;
-  value: number;
-  stockCount: number;
-  children: HeatmapStockNode[];
-};
-
-export type TreemapResponse = {
-  market: MarketKey;
-  period: HeatmapPeriodKey;
-  updatedAt: string;
-  stockCount: number;
-  boardCount: number;
-  summary: {
-    advanceCount: number;
-    flatCount: number;
-    declineCount: number;
-    turnoverAmount: number;
-    turnoverPreviousAmount: number;
-    turnoverDelta: number;
-    indexChangePct?: number | null;
-  };
-  nodes: HeatmapBoardNode[];
-  source: MarketDataSource;
-};
-
-export type QuoteValue = Partial<StockWeight> & {
-  price: number;
-  changePct: number;
-  turnoverAmount: number;
-};
-
-export type QuotesResponse = {
-  market: MarketKey;
-  metric?: MetricKey;
-  period: HeatmapPeriodKey;
-  updatedAt: string;
-  quotes: Record<string, QuoteValue>;
-  source: MarketDataSource;
-};
-
-export type ProgressiveQuoteEvent =
-  | {
-      type: "start";
-      totalCount: number;
-    }
-  | {
-      type: "quotes";
-      quotes: Record<string, QuoteValue>;
-      loadedCount: number;
-      totalCount: number;
-      updatedAt: string;
-    }
-  | {
-      type: "complete";
-      loadedCount: number;
-      totalCount: number;
-      updatedAt: string;
-      source: MarketDataSource;
-    };
-
-export type MarketOverviewItem = {
-  market: MarketKey;
-  changePct: number;
-  stockCount: number;
-  updatedAt: string;
-};
-
-export type MarketOverviewResponse = {
-  period: HeatmapPeriodKey;
-  updatedAt: string;
-  markets: MarketOverviewItem[];
-  source: MarketDataSource;
-};
-
 const sinaQuoteBaseUrl = "https://hq.sinajs.cn/list=";
 const tencentQuoteBaseUrl = "https://qt.gtimg.cn/q=";
 // 东财备用源优先走 clist，ulist 作为同字段备份。push2 主站常空响应，优先 push2delay。
@@ -243,6 +138,8 @@ const marketIndexSecids: Partial<Record<MarketKey, string>> = {
 };
 
 const marketIndexCount = Object.keys(marketIndexSymbols).length;
+const indexTimeoutMs = 1_200;
+const summaryTimeoutMs = 2_000;
 
 const sinaRequestHeaders = {
   Referer: "https://finance.sina.com.cn/",
@@ -275,10 +172,9 @@ const tencentBatchSize = 300;
 const tencentConcurrency = 4;
 const eastmoneyClistPageSize = 100;
 const eastmoneyClistConcurrency = 4;
-const eastmoneyClistMaxAttempts = 4;
+const eastmoneyMaxAttempts = 4;
 const eastmoneyUlistBatchSize = 180;
 const eastmoneyUlistConcurrency = 4;
-const eastmoneyUlistMaxAttempts = 4;
 const flatThreshold = 0.1;
 const eastmoneyQuoteFields = [
   "f2", // latest price
@@ -430,22 +326,6 @@ function getChangeForPeriod(
   }
 
   return period === "day" ? fallback : null;
-}
-
-export function periodFromMetricKey(metric: MetricKey): HeatmapPeriodKey {
-  if (metric === "3") {
-    return "week";
-  }
-
-  if (metric === "4") {
-    return "month";
-  }
-
-  if (metric === "5" || metric === "6") {
-    return "year";
-  }
-
-  return "day";
 }
 
 function parseEastmoneyCode(symbol: number | string | undefined, marketFlag: number | string | undefined) {
@@ -602,15 +482,8 @@ const {
   zza500Set: baselineZza500Set,
 } = buildDynamicIndexSets(baselineStocks);
 const baselineStockCodeSet = new Set(baselineStocks.map((stock) => stock.code));
-const baselineStockByCode = new Map(baselineStocks.map((stock) => [stock.code, stock]));
-const baselineStocksBySymbol = new Map<string, StockSnapshot[]>();
-
-for (const stock of baselineStocks) {
-  const symbol = stock.code.split(".")[0];
-  const list = baselineStocksBySymbol.get(symbol) ?? [];
-  list.push(stock);
-  baselineStocksBySymbol.set(symbol, list);
-}
+const baselineDirectory = createStockDirectory(baselineStocks, getStockWeight);
+const baselineStockByCode = baselineDirectory.stockByCode;
 const staticStocksByMarket: Record<Exclude<MarketKey, "zza50">, StockSnapshot[]> = {
   all: baselineStocks,
   sse: baselineStocks.filter((stock) =>
@@ -639,9 +512,8 @@ const dynamicIndexSetsCache = new WeakMap<StockSnapshot[], ReturnType<typeof bui
 const dynamicMarketStocksCache = new WeakMap<StockSnapshot[], Map<Exclude<MarketKey, "zza50">, StockSnapshot[]>>();
 
 async function getZza50Set(stocks: StockSnapshot[], fallbackSet: Set<string>) {
-  const allowedCodes = new Set(stocks.map((stock) => stock.code));
   const snapshot = await getZza50ConstituentSnapshot({
-    allowedCodes: stocks === baselineStocks ? baselineStockCodeSet : allowedCodes,
+    allowedCodes: stocks === baselineStocks ? baselineStockCodeSet : new Set(stocks.map((stock) => stock.code)),
   });
 
   if (snapshot.count > 0) {
@@ -682,14 +554,6 @@ async function filterStocks(stocks: StockSnapshot[], market: MarketKey) {
   }
 
   return filteredStocks;
-}
-
-function toBoardCode(name: string) {
-  return name
-    .split("")
-    .reduce((hash, ch) => ((hash * 33 + ch.charCodeAt(0)) >>> 0), 5381)
-    .toString(16)
-    .padStart(8, "0");
 }
 
 function toSinaSymbol(code: string) {
@@ -772,7 +636,7 @@ function parseTencentFloatMarketCap(fields: string[], price: number) {
   return reportedCap;
 }
 
-function parseTencentQuoteBatch(rawText: string) {
+function parseTencentQuoteBatch(rawText: string, indexSymbols?: ReadonlySet<string>) {
   const quotes: Record<string, RemoteQuoteValue> = {};
   const names: Record<string, string> = {};
   let updatedAt = "";
@@ -780,7 +644,8 @@ function parseTencentQuoteBatch(rawText: string) {
 
   for (const match of rawText.matchAll(pattern)) {
     const code = parseSinaCode(match[1]);
-    if (!code || !isEligibleStock(code)) {
+    // sh000001 et al. are valid indexes, but must never enter the stock pool.
+    if (!code || !(indexSymbols ? indexSymbols.has(match[1]) : isEligibleStock(code))) {
       continue;
     }
 
@@ -934,10 +799,6 @@ function parseEastmoneyQuoteBatch(payload: unknown) {
   };
 }
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 async function mapWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -963,94 +824,50 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-async function fetchEastmoneyClistPage(fs: string, page: number, pageSize = eastmoneyClistPageSize) {
-  let lastError: unknown;
+// One deadline spans all pages, retries and backoffs of a quote refresh.
+// A timed-out provider must not keep publishing batches into a later refresh.
+async function fetchEastmoneyBatch(
+  query: { fs: string; page: number } | { secids: string[] },
+  signal: AbortSignal,
+  attempts = eastmoneyMaxAttempts,
+  hostOffset = 0
+) {
+  const method = "fs" in query ? "clist" : "ulist.np";
+  const params = new URLSearchParams({
+    ...("fs" in query ? {
+      pn: String(query.page), pz: String(eastmoneyClistPageSize), po: "1", np: "1", fid: "f12", fs: query.fs,
+    } : { secids: query.secids.join(",") }),
+    ut: "bd1d9ddb04089700cf9c27f6f7426281",
+    fltt: "2",
+    invt: "2",
+    fields: eastmoneyQuoteFields.join(","),
+  });
 
-  for (let attempt = 1; attempt <= eastmoneyClistMaxAttempts; attempt += 1) {
-    // Prefer push2delay on first attempt; only rotate to other mirrors on retry.
-    const host = eastmoneyClistHosts[(attempt - 1) % eastmoneyClistHosts.length];
-    const params = new URLSearchParams({
-      pn: String(page),
-      pz: String(pageSize),
-      po: "1",
-      np: "1",
-      ut: "bd1d9ddb04089700cf9c27f6f7426281",
-      fltt: "2",
-      invt: "2",
-      fid: "f12",
-      fs,
-      fields: eastmoneyQuoteFields.join(","),
-    });
-
+  for (let attempt = 1; ; attempt += 1) {
+    signal.throwIfAborted();
+    const host = eastmoneyClistHosts[(hostOffset + attempt - 1) % eastmoneyClistHosts.length];
     try {
-      const response = await fetch(`https://${host}/api/qt/clist/get?${params.toString()}`, {
+      const response = await fetch(`https://${host}/api/qt/${method}/get?${params}`, {
         headers: eastmoneyRequestHeaders,
         next: { revalidate: 0 },
         cache: "no-store",
-        signal: AbortSignal.timeout(10_000),
+        signal: attempts === 1 ? signal : AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
       });
-
-      if (!response.ok) {
-        throw new Error(`Eastmoney clist request failed: ${response.status}`);
-      }
-
+      if (!response.ok) throw new Error(`Eastmoney ${method} request failed: ${response.status}`);
       const payload = await response.json();
-      if (!Array.isArray((payload as { data?: { diff?: unknown[] } }).data?.diff)) {
-        throw new Error("Eastmoney clist payload is invalid");
-      }
-
+      if (!Array.isArray(payload?.data?.diff)) throw new Error(`Eastmoney ${method} payload is invalid`);
       return payload;
     } catch (error) {
-      lastError = error;
-      await sleep(120 * attempt * attempt);
+      if (signal.aborted || attempt >= attempts) throw error;
+      await sleep(120 * attempt * attempt, undefined, { signal });
     }
   }
-
-  throw lastError instanceof Error ? lastError : new Error("Eastmoney clist request failed");
 }
 
-async function fetchEastmoneyUlistBatch(secids: string[]) {
-  let lastError: unknown;
-
-  for (let attempt = 1; attempt <= eastmoneyUlistMaxAttempts; attempt += 1) {
-    const host = eastmoneyClistHosts[(attempt - 1) % eastmoneyClistHosts.length];
-    const params = new URLSearchParams({
-      secids: secids.join(","),
-      ut: "bd1d9ddb04089700cf9c27f6f7426281",
-      fltt: "2",
-      invt: "2",
-      fields: eastmoneyQuoteFields.join(","),
-    });
-
-    try {
-      const response = await fetch(`https://${host}/api/qt/ulist.np/get?${params.toString()}`, {
-        headers: eastmoneyRequestHeaders,
-        next: { revalidate: 0 },
-        cache: "no-store",
-        signal: AbortSignal.timeout(10_000),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Eastmoney ulist request failed: ${response.status}`);
-      }
-
-      const payload = await response.json();
-      if (!Array.isArray((payload as { data?: { diff?: unknown[] } }).data?.diff)) {
-        throw new Error("Eastmoney ulist payload is invalid");
-      }
-
-      return payload;
-    } catch (error) {
-      lastError = error;
-      await sleep(120 * attempt * attempt);
-    }
-  }
-
-  throw lastError instanceof Error ? lastError : new Error("Eastmoney ulist request failed");
-}
-
-async function fetchEastmoneyClistPages(fs: string, onPayload?: (payload: unknown) => void) {
-  const firstPayload = await fetchEastmoneyClistPage(fs, 1);
+async function fetchEastmoneyClistPages(fs: string, signal: AbortSignal, onPayload?: (payload: unknown) => void) {
+  const attempts = fs === eastmoneyIndexFs ? 1 : eastmoneyMaxAttempts;
+  const pageRequest = (page: number) => fetchEastmoneyBatch({ fs, page }, signal, attempts);
+  const firstPayload = await pageRequest(1);
   onPayload?.(firstPayload);
   const total = toFiniteNumber((firstPayload as { data?: { total?: number | string } }).data?.total) ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / eastmoneyClistPageSize));
@@ -1061,7 +878,8 @@ async function fetchEastmoneyClistPages(fs: string, onPayload?: (payload: unknow
     }
 
     try {
-      const payload = await fetchEastmoneyClistPage(fs, page);
+      if (signal.aborted) return null;
+      const payload = await pageRequest(page);
       onPayload?.(payload);
       return payload;
     } catch {
@@ -1087,11 +905,12 @@ async function fetchEastmoneyClistPages(fs: string, onPayload?: (payload: unknow
   };
 }
 
-async function fetchSinaQuoteBatch(symbols: string[]) {
+async function fetchSinaQuoteBatch(symbols: string[], signal: AbortSignal) {
   const response = await fetch(`${sinaQuoteBaseUrl}${symbols.join(",")}`, {
     headers: sinaRequestHeaders,
     next: { revalidate: 0 },
     cache: "no-store",
+    signal,
   });
 
   if (!response.ok) {
@@ -1102,12 +921,12 @@ async function fetchSinaQuoteBatch(symbols: string[]) {
   return parseSinaQuoteBatch(rawText);
 }
 
-async function fetchTencentQuoteBatch(symbols: string[]) {
+async function fetchTencentQuoteBatch(symbols: string[], signal: AbortSignal, indexSymbols?: ReadonlySet<string>) {
   const response = await fetch(`${tencentQuoteBaseUrl}${symbols.join(",")}`, {
     headers: tencentRequestHeaders,
     next: { revalidate: 0 },
     cache: "no-store",
-    signal: AbortSignal.timeout(12_000),
+    signal,
   });
 
   if (!response.ok) {
@@ -1115,7 +934,7 @@ async function fetchTencentQuoteBatch(symbols: string[]) {
   }
 
   const rawText = new TextDecoder("gbk").decode(await response.arrayBuffer());
-  return parseTencentQuoteBatch(rawText);
+  return parseTencentQuoteBatch(rawText, indexSymbols);
 }
 
 function parseSinaIndexBatch(rawText: string) {
@@ -1202,51 +1021,23 @@ function parseEastmoneyIndexBatch(payload: unknown) {
   return summaries;
 }
 
-async function fetchEastmoneyMarketIndexSnapshotFromClist(): Promise<MarketIndexSnapshot> {
-  const { payloads } = await fetchEastmoneyClistPages(eastmoneyIndexFs);
+async function fetchEastmoneyIndexesFromClist() {
+  const { payloads } = await fetchEastmoneyClistPages(eastmoneyIndexFs, AbortSignal.timeout(indexTimeoutMs));
   const summaries: Partial<Record<MarketKey, MarketIndexValue>> = {};
 
   for (const payload of payloads) {
     Object.assign(summaries, parseEastmoneyIndexBatch(payload));
   }
 
-  if (Object.keys(summaries).length < marketIndexCount * 0.75) {
-    throw new Error("Eastmoney index snapshot is incomplete");
-  }
-
-  return {
-    timestamp: Date.now(),
-    updatedAt: new Date().toISOString(),
-    summaries,
-    source: "direct",
-  };
+  return summaries;
 }
 
-async function fetchEastmoneyMarketIndexSnapshotFromUlist(): Promise<MarketIndexSnapshot> {
-  const payload = await fetchEastmoneyUlistBatch(Object.values(marketIndexSecids).filter(Boolean));
-  const summaries = parseEastmoneyIndexBatch(payload);
-
-  if (Object.keys(summaries).length < marketIndexCount * 0.75) {
-    throw new Error("Eastmoney ulist index snapshot is incomplete");
-  }
-
-  return {
-    timestamp: Date.now(),
-    updatedAt: new Date().toISOString(),
-    summaries,
-    source: "direct",
-  };
+async function fetchEastmoneyIndexes(secids: string[], hostOffset = 0) {
+  const payload = await fetchEastmoneyBatch({ secids }, AbortSignal.timeout(indexTimeoutMs), 1, hostOffset);
+  return parseEastmoneyIndexBatch(payload);
 }
 
-async function fetchEastmoneyMarketIndexSnapshotFromRemote(): Promise<MarketIndexSnapshot> {
-  try {
-    return await fetchEastmoneyMarketIndexSnapshotFromClist();
-  } catch {
-    return fetchEastmoneyMarketIndexSnapshotFromUlist();
-  }
-}
-
-async function fetchSinaMarketIndexSnapshotFromRemote(): Promise<MarketIndexSnapshot> {
+async function fetchSinaIndexes() {
   const symbols = Object.values(marketIndexSymbols)
     .filter(Boolean)
     .map((symbol) => `s_${symbol}`);
@@ -1254,6 +1045,7 @@ async function fetchSinaMarketIndexSnapshotFromRemote(): Promise<MarketIndexSnap
     headers: sinaRequestHeaders,
     next: { revalidate: 0 },
     cache: "no-store",
+    signal: AbortSignal.timeout(indexTimeoutMs),
   });
 
   if (!response.ok) {
@@ -1261,25 +1053,14 @@ async function fetchSinaMarketIndexSnapshotFromRemote(): Promise<MarketIndexSnap
   }
 
   const rawText = Buffer.from(await response.arrayBuffer()).toString("latin1");
-  const summaries = parseSinaIndexBatch(rawText);
-
-  if (Object.keys(summaries).length < marketIndexCount * 0.75) {
-    throw new Error("Sina index snapshot is incomplete");
-  }
-
-  return {
-    timestamp: Date.now(),
-    updatedAt: new Date().toISOString(),
-    summaries,
-    source: "direct",
-  };
+  return parseSinaIndexBatch(rawText);
 }
 
-async function fetchTencentMarketIndexSnapshotFromRemote(): Promise<MarketIndexSnapshot> {
+async function fetchTencentIndexes() {
   const symbols = Object.values(marketIndexSymbols).filter(
     (symbol): symbol is string => Boolean(symbol && /^(?:sh|sz)\d{6}$/.test(symbol))
   );
-  const result = await fetchTencentQuoteBatch(symbols);
+  const result = await fetchTencentQuoteBatch(symbols, AbortSignal.timeout(indexTimeoutMs), new Set(symbols));
   const summaries: Partial<Record<MarketKey, MarketIndexValue>> = {};
 
   for (const [market, symbol] of Object.entries(marketIndexSymbols)) {
@@ -1301,32 +1082,42 @@ async function fetchTencentMarketIndexSnapshotFromRemote(): Promise<MarketIndexS
     };
   }
 
-  if (Object.keys(summaries).length < marketIndexCount * 0.75) {
-    throw new Error("Tencent index snapshot is incomplete");
-  }
-
-  return {
-    timestamp: Date.now(),
-    updatedAt: result.updatedAt,
-    summaries,
-    source: "direct",
-  };
+  return summaries;
 }
 
 async function fetchMarketIndexSnapshotFromRemote(): Promise<MarketIndexSnapshot> {
-  try {
-    return await fetchTencentMarketIndexSnapshotFromRemote();
-  } catch {
-    try {
-      return await fetchEastmoneyMarketIndexSnapshotFromRemote();
-    } catch {
-      return fetchSinaMarketIndexSnapshotFromRemote();
+  // Target the known IDs first. Retain partial results, especially CSI A50
+  // (2.930050), which Tencent's Shanghai/Shenzhen feed cannot supply.
+  const secids = Object.values(marketIndexSecids).filter(Boolean);
+  const summaries: MarketIndexSnapshot["summaries"] = await fetchEastmoneyIndexes(secids).catch(() => ({}));
+  const missing = () => marketKeys.filter((market) => marketIndexSecids[market] && !summaries[market]);
+  const fill = (values: MarketIndexSnapshot["summaries"]) => {
+    for (const market of missing()) {
+      if (values[market]) summaries[market] = values[market];
     }
+  };
+
+  const gaps = missing();
+  if (gaps.length) {
+    const [alternate, tencent] = await Promise.all([
+      fetchEastmoneyIndexes(gaps.map((market) => marketIndexSecids[market]!), 1).catch(() => ({})),
+      gaps.some((market) => market !== "zza50") ? fetchTencentIndexes().catch(() => ({})) : {},
+    ]);
+    fill(alternate);
+    fill(tencent);
   }
+  if (missing().length) fill(await fetchSinaIndexes().catch(() => ({})));
+  if (Object.keys(summaries).length < marketIndexCount * 0.75) {
+    fill(await fetchEastmoneyIndexesFromClist());
+  }
+  if (Object.keys(summaries).length < marketIndexCount * 0.75) {
+    throw new Error("Market index snapshot is incomplete");
+  }
+  return { timestamp: Date.now(), updatedAt: new Date().toISOString(), summaries, source: "direct" };
 }
 
-async function fetchEastmoneyQuoteSnapshotFromClist(): Promise<QuoteSnapshot> {
-  const { payloads, total } = await fetchEastmoneyClistPages(eastmoneyAsharesFs, (payload) => {
+async function fetchEastmoneyQuoteSnapshotFromClist(signal: AbortSignal): Promise<QuoteSnapshot> {
+  const { payloads, total } = await fetchEastmoneyClistPages(eastmoneyAsharesFs, signal, (payload) => {
     const result = parseEastmoneyQuoteBatch(payload);
     publishQuoteProgress({ updatedAt: result.updatedAt, quotes: result.quotes });
   });
@@ -1359,7 +1150,7 @@ async function fetchEastmoneyQuoteSnapshotFromClist(): Promise<QuoteSnapshot> {
   };
 }
 
-async function fetchEastmoneyQuoteSnapshotFromUlist(): Promise<QuoteSnapshot> {
+async function fetchEastmoneyQuoteSnapshotFromUlist(signal: AbortSignal): Promise<QuoteSnapshot> {
   const secids = baselineStocks.map((stock) => toEastmoneySecid(stock.code));
   const batches: string[][] = [];
 
@@ -1369,7 +1160,8 @@ async function fetchEastmoneyQuoteSnapshotFromUlist(): Promise<QuoteSnapshot> {
 
   const payloads = await mapWithConcurrency(batches, eastmoneyUlistConcurrency, async (batch) => {
     try {
-      const payload = await fetchEastmoneyUlistBatch(batch);
+      if (signal.aborted) return null;
+      const payload = await fetchEastmoneyBatch({ secids: batch }, signal);
       const result = parseEastmoneyQuoteBatch(payload);
       publishQuoteProgress({ updatedAt: result.updatedAt, quotes: result.quotes });
       return payload;
@@ -1416,11 +1208,13 @@ async function fetchEastmoneyQuoteSnapshotFromUlist(): Promise<QuoteSnapshot> {
 }
 
 async function fetchEastmoneyQuoteSnapshotFromRemote(): Promise<QuoteSnapshot> {
+  const signal = AbortSignal.timeout(25_000);
   try {
-    return await fetchEastmoneyQuoteSnapshotFromClist();
+    return await fetchEastmoneyQuoteSnapshotFromClist(signal);
   } catch {
+    signal.throwIfAborted();
     // Same period fields as clist; used when list pagination is unavailable.
-    return fetchEastmoneyQuoteSnapshotFromUlist();
+    return fetchEastmoneyQuoteSnapshotFromUlist(signal);
   }
 }
 
@@ -1431,14 +1225,21 @@ async function fetchTencentQuoteSnapshotFromRemote(): Promise<QuoteSnapshot> {
     batches.push(symbols.slice(index, index + tencentBatchSize));
   }
 
+  // A single stalled connection must not hold all the other batches for
+  // twelve seconds. Retry only transport errors, under one shared deadline.
+  const deadline = AbortSignal.timeout(8_000);
   const results = await mapWithConcurrency(batches, tencentConcurrency, async (batch) => {
-    try {
-      const result = await fetchTencentQuoteBatch(batch);
-      publishQuoteProgress(result);
-      return result;
-    } catch {
-      return null;
+    for (let attempt = 0; attempt < 2 && !deadline.aborted; attempt++) {
+      const timeout = AbortSignal.timeout(2_500);
+      try {
+        const result = await fetchTencentQuoteBatch(batch, AbortSignal.any([deadline, timeout]));
+        publishQuoteProgress(result);
+        return result;
+      } catch (error) {
+        if (!timeout.aborted && !(error instanceof TypeError)) break;
+      }
     }
+    return null;
   });
 
   const quotes: Record<string, RemoteQuoteValue> = {};
@@ -1473,13 +1274,18 @@ async function fetchSinaQuoteSnapshotFromRemote(): Promise<QuoteSnapshot> {
     batches.push(symbols.slice(index, index + sinaBatchSize));
   }
 
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
   const results = await Promise.all(
     batches.map(async (batch) => {
-      const result = await fetchSinaQuoteBatch(batch);
-      publishQuoteProgress({ updatedAt: result.updatedAt, quotes: result.quotes });
+      const result = await fetchSinaQuoteBatch(batch, signal);
+      publishQuoteProgress(result);
       return result;
     })
-  );
+  ).catch((error) => {
+    controller.abort();
+    throw error;
+  });
   const quotes: Record<string, RemoteQuoteValue> = {};
   let updatedAt = "";
 
@@ -1544,10 +1350,17 @@ function mergeStockSnapshots(primary: QuoteSnapshot, secondary: QuoteSnapshot | 
   };
 }
 
+const snapshotStocks = new WeakMap<QuoteSnapshot, StockSnapshot[]>();
+
 function getStocksForQuoteSnapshot(snapshot: QuoteSnapshot) {
   // Even a complete quote feed can omit suspended stocks. Listing status,
   // rather than quote availability, controls removal from the universe.
-  return mergeEligibleStocks(baselineStocks, snapshot.stocks ?? [], excludedStockCodes);
+  if (!snapshot.stocks?.length) return baselineStocks;
+  const cached = snapshotStocks.get(snapshot);
+  if (cached) return cached;
+  const stocks = mergeEligibleStocks(baselineStocks, snapshot.stocks, excludedStockCodes);
+  snapshotStocks.set(snapshot, stocks);
+  return stocks;
 }
 
 function mergeQuoteSnapshots(
@@ -1604,30 +1417,12 @@ async function fetchQuoteSnapshotFromRemote(): Promise<QuoteSnapshot> {
     return tencentSnapshot;
   }
 
-  const sinaPromise = fetchSinaQuoteSnapshotFromRemote()
-    .then((snapshot) => ({ snapshot, error: null as Error | null }))
-    .catch((error: unknown) => ({
-      snapshot: null as QuoteSnapshot | null,
-      error: error instanceof Error ? error : new Error("Sina quote snapshot failed"),
-    }));
-
-  // Eastmoney can be slow or flaky from some runtimes; bound the wait so Sina can still serve day data.
-  const eastmoneyPromise = Promise.race([
-    fetchEastmoneyQuoteSnapshotFromRemote()
-      .then((snapshot) => ({ snapshot, error: null as Error | null }))
-      .catch((error: unknown) => ({
-        snapshot: null as QuoteSnapshot | null,
-        error: error instanceof Error ? error : new Error("Eastmoney quote snapshot failed"),
-      })),
-    sleep(25_000).then(() => ({
-      snapshot: null as QuoteSnapshot | null,
-      error: new Error("Eastmoney quote snapshot timed out"),
-    })),
+  const [eastmoneyResult, sinaResult] = await Promise.allSettled([
+    fetchEastmoneyQuoteSnapshotFromRemote(),
+    fetchSinaQuoteSnapshotFromRemote(),
   ]);
-
-  const [eastmoneyResult, sinaResult] = await Promise.all([eastmoneyPromise, sinaPromise]);
-  const eastmoneySnapshot = eastmoneyResult.snapshot;
-  const sinaSnapshot = sinaResult.snapshot;
+  const eastmoneySnapshot = eastmoneyResult.status === "fulfilled" ? eastmoneyResult.value : null;
+  const sinaSnapshot = sinaResult.status === "fulfilled" ? sinaResult.value : null;
 
   // Merge remaining providers if Tencent was incomplete or unavailable.
   if (eastmoneySnapshot && countBaselineQuoteCoverage(eastmoneySnapshot.quotes) >= baselineStocks.length * 0.9) {
@@ -1651,7 +1446,7 @@ async function fetchQuoteSnapshotFromRemote(): Promise<QuoteSnapshot> {
     return tencentSnapshot;
   }
 
-  throw eastmoneyResult.error ?? sinaResult.error ?? new Error("Quote snapshot is unavailable");
+  throw eastmoneyResult.status === "rejected" ? eastmoneyResult.reason : new Error("Quote snapshot is unavailable");
 }
 
 async function getMarketIndexSnapshot() {
@@ -1748,18 +1543,23 @@ function requirePeriodDataCoverage(
   }
 }
 
-export async function streamQuoteData(options: {
+type StreamOptions = {
+  view?: { seed: string | null; since?: string };
   market: MarketKey;
   period: HeatmapPeriodKey;
   codes?: string[];
   signal?: AbortSignal;
   emit: (event: ProgressiveQuoteEvent) => void;
-}) {
+};
+
+export async function streamQuoteData(options: StreamOptions) {
   const stocks = options.codes?.length
     ? resolveStocksByCodes(options.codes)
     : await filterStocks(baselineStocks, options.market);
-  const orderedStocks = [...stocks].sort((left, right) => getStockWeight(right).value - getStockWeight(left).value);
-  const stocksByCode = new Map(orderedStocks.map((stock) => [stock.code, stock]));
+  const orderedStocks = options.view ? stocks :
+    [...stocks].sort((left, right) => getStockWeight(right).value - getStockWeight(left).value);
+  const progressive = !options.view?.since;
+  const stocksByCode = new Map(progressive ? orderedStocks.map((stock) => [stock.code, stock]) : []);
   const delivered = new Map<string, QuoteValue>();
   const totalCount = orderedStocks.length;
   let latestUpdatedAt = "";
@@ -1782,9 +1582,7 @@ export async function streamQuoteData(options: {
         continue;
       }
       // A provisional batch may have used a different provider from the final snapshot.
-      if (previous && previous.price === quote.price && previous.value === quote.value &&
-          previous.valueSource === quote.valueSource && previous.changePct === quote.changePct &&
-          previous.turnoverAmount === quote.turnoverAmount) {
+      if (sameQuote(previous, quote)) {
         continue;
       }
 
@@ -1810,10 +1608,17 @@ export async function streamQuoteData(options: {
   };
 
   options.emit({ type: "start", totalCount });
-  quoteProgressListeners.add(emitBatch);
+  // Only the initial load paints provisional values. A refresh compares the
+  // authoritative final snapshot with the last successfully applied version.
+  if (progressive) quoteProgressListeners.add(emitBatch);
+  const auxiliary = options.view ? {
+    summary: !options.codes?.length && options.market === "all"
+      ? getMarketSummary().catch(() => null) : Promise.resolve(null),
+    indexes: getMarketIndexSnapshot().catch(() => null),
+  } : null;
 
   try {
-    if (quoteProgressActive && Object.keys(quoteProgressState.quotes).length > 0) {
+    if (progressive && quoteProgressActive && Object.keys(quoteProgressState.quotes).length > 0) {
       emitBatch(quoteProgressState);
     }
 
@@ -1825,6 +1630,11 @@ export async function streamQuoteData(options: {
         throw new PeriodDataUnavailableError();
       }
       throw error;
+    }
+    if (options.signal?.aborted) return;
+    if (options.view && auxiliary) {
+      quoteProgressListeners.delete(emitBatch);
+      return await completeHeatmapView(options, options.view, snapshot, delivered, auxiliary);
     }
     requirePeriodDataCoverage(orderedStocks, snapshot.quotes, options.period);
     for (const stock of snapshot.stocks ?? []) {
@@ -1855,14 +1665,116 @@ export async function streamQuoteData(options: {
   }
 }
 
+// Each quote snapshot is immutable. Only shared market queries are cached,
+// never arbitrary watchlists or A50 (its membership refreshes independently).
+// The cache is released with the snapshot, including after an upstream refresh.
+const preparedViews = new WeakMap<QuoteSnapshot, Map<string, ReturnType<typeof prepareView>>>();
+
+function prepareView(
+  snapshot: QuoteSnapshot,
+  stocks: StockSnapshot[],
+  period: HeatmapPeriodKey,
+  scope: string,
+  sameSeed: boolean
+) {
+  requirePeriodDataCoverage(stocks, snapshot.quotes, period);
+  const quotes: Record<string, QuoteValue> = {};
+  const exceptions: StockSnapshot[] = [];
+  for (const stock of stocks) {
+    const remote = snapshot.quotes[stock.code];
+    const quote = remote && quoteValueForPeriod(stock, remote, period);
+    if (quote) quotes[stock.code] = quote;
+    // Preserve suspensions, listings and metadata changes, including when an
+    // older open page talks to a newly deployed data set.
+    const base = baselineStockByCode.get(stock.code);
+    if (!sameSeed || !quote || stock.name !== base?.name ||
+        stock.boardName !== base.boardName || stock.subBoardName !== base.subBoardName) {
+      exceptions.push(stock);
+    }
+  }
+  const structure = {
+    codes: sameSeed && stocks === baselineStocks ? undefined : stocks.map((stock) => stock.code),
+    overrides: buildStockNodes(exceptions, snapshot.quotes, period),
+  };
+  const summary = {
+    ...summarizeStocks(stocks, snapshot.quotes, period),
+    indexChangePct: weightedChangePct(stocks, snapshot.quotes, period),
+  };
+  return { ...createQuoteView(scope, structure, quotes), summary };
+}
+
+async function completeHeatmapView(
+  options: StreamOptions,
+  view: NonNullable<StreamOptions["view"]>,
+  snapshot: QuoteSnapshot,
+  provisional: Map<string, QuoteValue>,
+  auxiliary: { summary: Promise<MarketSummarySnapshot | null>; indexes: Promise<MarketIndexSnapshot | null> }
+) {
+  const { period, market, codes, signal, emit } = options;
+  const universe = getStocksForQuoteSnapshot(snapshot);
+  const stocks = codes?.length ? resolveStocksByCodes(codes, universe) : await filterStocks(universe, market);
+  if (signal?.aborted) return;
+  const versionedSeed = getHeatmapSeed().version;
+  const sameSeed = view.seed === versionedSeed;
+  const scope = JSON.stringify([market, period, codes, versionedSeed, sameSeed]);
+  const cacheable = sameSeed && !codes?.length && market !== "zza50";
+  let shared = cacheable ? preparedViews.get(snapshot) : undefined;
+  if (cacheable && !shared) {
+    shared = new Map();
+    preparedViews.set(snapshot, shared);
+  }
+  let prepared = shared?.get(scope);
+  if (!prepared) {
+    prepared = prepareView(snapshot, stocks, period, scope, sameSeed);
+    shared?.set(scope, prepared);
+  }
+  const { summary, loadedCount, version } = prepared;
+  const delta = diffQuoteView(prepared, view.since, provisional);
+  const totalCount = stocks.length;
+  const updatedAt = snapshot.updatedAt;
+  for (let i = 0; i < delta.changes.length; i += sinaBatchSize) {
+    const batch = delta.changes.slice(i, i + sinaBatchSize);
+    emit({
+      type: "quotes", quotes: Object.fromEntries(batch), updatedAt, totalCount,
+      loadedCount: loadedCount - delta.changes.length + i + batch.length,
+    });
+  }
+  emit({
+    type: "complete", loadedCount, totalCount, updatedAt,
+    source: loadedCount >= totalCount * 0.9 ? "direct" : "stale",
+    view: { ...delta.view, summary },
+  });
+
+  // Neither optional provider holds up the map or waits for the other.
+  await Promise.all([
+    auxiliary.summary.then((remote) => {
+      if (signal?.aborted || codes?.length || market !== "all") return;
+      emit({ type: "summary", version, summary: applyMarketSummary(summary, period, remote), fromStocks: !remote });
+    }),
+    auxiliary.indexes.then(async (indexes) => {
+      if (signal?.aborted) return;
+      try {
+        const overview = await buildLiveOverview(period, snapshot, indexes);
+        if (!signal?.aborted) emit({ type: "overview", version, markets: overview.markets });
+      } catch (error) {
+        // A thinly covered market must not invalidate a complete watchlist.
+        if (!(error instanceof PeriodDataUnavailableError)) throw error;
+      }
+    }),
+  ]);
+}
+
 async function fetchMarketSummaryFromRemote(): Promise<MarketSummarySnapshot> {
+  const signal = AbortSignal.timeout(summaryTimeoutMs);
   const [distributionResponse, turnoverResponse] = await Promise.all([
     fetch(upDownDistributionUrl, {
+      signal,
       headers: summaryRequestHeaders,
       next: { revalidate: 0 },
       cache: "no-store",
     }),
     fetch(turnoverSummaryUrl, {
+      signal,
       headers: summaryRequestHeaders,
       next: { revalidate: 0 },
       cache: "no-store",
@@ -1879,6 +1791,10 @@ async function fetchMarketSummaryFromRemote(): Promise<MarketSummarySnapshot> {
 
   const distribution = (await distributionResponse.json()) as UpDownDistributionResponse;
   const turnover = (await turnoverResponse.json()) as TurnoverResponse;
+  if ([distribution.data?.up, distribution.data?.flat, distribution.data?.down].some((v) => toFiniteNumber(v) === null) ||
+      !turnover.data?.charts?.header?.some((item) => item.key === "turnover" && toFiniteNumber(item.val) !== null)) {
+    throw new Error("Market summary payload is incomplete");
+  }
   const turnoverAmount = toNumber(
     turnover.data?.charts?.header?.find((item) => item.key === "turnover")?.val
   );
@@ -1937,13 +1853,17 @@ function buildNodesFromStocks(
   liveQuotes: Record<string, RemoteQuoteValue>,
   period: HeatmapPeriodKey
 ) {
-  const boardMap = new Map<string, HeatmapStockNode[]>();
+  return groupStockNodes(buildStockNodes(stocks, liveQuotes, period));
+}
 
-  for (const stock of stocks) {
-    const current = boardMap.get(stock.boardName) ?? [];
+function buildStockNodes(
+  stocks: StockSnapshot[],
+  liveQuotes: Record<string, RemoteQuoteValue>,
+  period: HeatmapPeriodKey
+) {
+  return stocks.map((stock): HeatmapStockNode => {
     const quote = liveQuotes[stock.code];
-
-    current.push({
+    return {
       code: stock.code,
       name: stock.name,
       boardName: stock.boardName,
@@ -1953,25 +1873,8 @@ function buildNodesFromStocks(
       price: quote?.price ?? stock.price,
       changePct: getChangeForPeriod(quote?.changes, period, stock.changePct),
       turnoverAmount: quote?.turnoverAmount ?? getStockTurnoverAmount(stock),
-    });
-
-    boardMap.set(stock.boardName, current);
-  }
-
-  return Array.from(boardMap.entries())
-    .map(([name, children]) => {
-      children.sort((left, right) => right.value - left.value);
-      const total = children.reduce((sum, stock) => sum + stock.value, 0);
-
-      return {
-        code: toBoardCode(name),
-        name,
-        value: total,
-        stockCount: children.length,
-        children,
-      };
-    })
-    .sort((left, right) => right.value - left.value);
+    };
+  });
 }
 
 function summarizeStocks(
@@ -2090,176 +1993,11 @@ function getFallbackTreemapDataFromStocks(
   };
 }
 
-export function isMarketKey(value: string): value is MarketKey {
-  return marketKeys.includes(value as MarketKey);
-}
-
-export function isHeatmapUniverse(value: string): value is HeatmapUniverse {
-  return value === watchlistUniverseKey || isMarketKey(value);
-}
-
-export function isMetricKey(value: string): value is MetricKey {
-  return metricKeys.includes(value as MetricKey);
-}
-
-export function isHeatmapPeriodKey(value: string): value is HeatmapPeriodKey {
-  return heatmapPeriodKeys.includes(value as HeatmapPeriodKey);
-}
-
-export type StockSearchItem = {
-  code: string;
-  name: string;
-  boardName: string;
-  subBoardName: string;
-  exchange: ExchangeCode;
-};
-
-function normalizeStockToken(raw: string) {
-  return raw.trim().toUpperCase().replace(/[\s_-]+/g, "");
-}
-
-export function parseStockCodeList(raw: string | null | undefined, maxCount = watchlistMaxCount) {
-  if (!raw) {
-    return [];
-  }
-
-  const tokens = raw
-    .split(/[,;|\s]+/)
-    .map((token) => normalizeStockToken(token))
-    .filter(Boolean);
-
-  return tokens.slice(0, maxCount);
-}
-
-function rankStockSearchMatch(stock: StockSnapshot, query: string, token: string) {
-  const symbol = stock.code.split(".")[0];
-  const codeUpper = stock.code.toUpperCase();
-  const sinaSymbol = `${stock.exchange}${symbol}`;
-  const name = stock.name;
-
-  if (codeUpper === token || symbol === token || sinaSymbol === token) {
-    return 1;
-  }
-
-  if (token.length >= 3 && /^\d+$/.test(token) && symbol.startsWith(token)) {
-    return 2;
-  }
-
-  if (name === query) {
-    return 3;
-  }
-
-  if (name.startsWith(query)) {
-    return 4;
-  }
-
-  if (query.length >= 1 && name.includes(query)) {
-    return 5;
-  }
-
-  return 0;
-}
-
-export function searchStocks(query: string, limit = 12): StockSearchItem[] {
-  const trimmed = query.trim();
-  if (!trimmed) {
-    return [];
-  }
-
-  const token = normalizeStockToken(trimmed);
-  const matches: Array<{ stock: StockSnapshot; rank: number }> = [];
-
-  for (const stock of baselineStocks) {
-    const rank = rankStockSearchMatch(stock, trimmed, token);
-    if (rank > 0) {
-      matches.push({ stock, rank });
-    }
-  }
-
-  matches.sort((left, right) => {
-    if (left.rank !== right.rank) {
-      return left.rank - right.rank;
-    }
-
-    return getStockWeight(right.stock).value - getStockWeight(left.stock).value;
-  });
-
-  const unique = new Map<string, StockSnapshot>();
-  for (const match of matches) {
-    if (!unique.has(match.stock.code)) {
-      unique.set(match.stock.code, match.stock);
-    }
-    if (unique.size >= limit) {
-      break;
-    }
-  }
-
-  return Array.from(unique.values()).map((stock) => ({
-    code: stock.code,
-    name: stock.name,
-    boardName: stock.boardName,
-    subBoardName: stock.subBoardName,
-    exchange: stock.exchange,
-  }));
-}
+export const searchStocks = baselineDirectory.searchStocks;
 
 export function resolveStocksByCodes(rawCodes: string[], stocks: StockSnapshot[] = baselineStocks) {
-  const resolved: StockSnapshot[] = [];
-  const seen = new Set<string>();
-  const stockByCode = stocks === baselineStocks ? baselineStockByCode : new Map(stocks.map((stock) => [stock.code, stock]));
-  const stocksBySymbol = stocks === baselineStocks ? baselineStocksBySymbol : new Map<string, StockSnapshot[]>();
-
-  if (stocks !== baselineStocks) {
-    for (const stock of stocks) {
-      const symbol = stock.code.split(".")[0];
-      const matches = stocksBySymbol.get(symbol) ?? [];
-      matches.push(stock);
-      stocksBySymbol.set(symbol, matches);
-    }
-  }
-
-  for (const raw of rawCodes) {
-    const token = normalizeStockToken(raw);
-    if (!token) {
-      continue;
-    }
-
-    let matches: StockSnapshot[] = [];
-    const dotted = token.match(/^(\d{6})\.(SH|SZ|BJ)$/);
-    const prefixed = token.match(/^(SH|SZ|BJ)(\d{6})$/);
-
-    if (dotted) {
-      const stock = stockByCode.get(`${dotted[1]}.${dotted[2]}`);
-      if (stock) {
-        matches = [stock];
-      }
-    } else if (prefixed) {
-      const stock = stockByCode.get(`${prefixed[2]}.${prefixed[1]}`);
-      if (stock) {
-        matches = [stock];
-      }
-    } else if (/^\d{6}$/.test(token)) {
-      matches = stocksBySymbol.get(token) ?? [];
-    } else {
-      const stock = stockByCode.get(token);
-      if (stock) {
-        matches = [stock];
-      }
-    }
-
-    for (const stock of matches) {
-      if (seen.has(stock.code)) {
-        continue;
-      }
-      seen.add(stock.code);
-      resolved.push(stock);
-      if (resolved.length >= watchlistMaxCount) {
-        return resolved;
-      }
-    }
-  }
-
-  return resolved;
+  const directory = stocks === baselineStocks ? baselineDirectory : createStockDirectory(stocks, getStockWeight);
+  return directory.resolveStocksByCodes(rawCodes);
 }
 
 async function getFallbackQuoteData(
@@ -2276,6 +2014,16 @@ async function getFallbackQuoteData(
 // very first frame (zero round-trips). Same shape/structure as a live treemap so the
 // render pipeline treats it identically; it is built on the zeroed snapshot so every
 // placeholder block reads 0% until real quotes arrive.
+let bundledSeed: { data: string; version: string } | undefined;
+
+export function getHeatmapSeed() {
+  if (!bundledSeed) {
+    const data = encodeHeatmapSeed(buildStockNodes(getFallbackSnapshot(), {}, "day"), fallbackSnapshotSeed.updatedAt);
+    bundledSeed = { data, version: createHash("sha256").update(data).digest("base64url") };
+  }
+  return bundledSeed;
+}
+
 export function getBundledSnapshotTreemap(period: HeatmapPeriodKey = "day"): TreemapResponse {
   const stocks = getFallbackSnapshot();
   const { advanceCount, flatCount, declineCount, turnoverAmount } = summarizeStocks(stocks, {}, period);
@@ -2340,6 +2088,23 @@ export async function getMarketConstituentStatus(options?: {
   });
 }
 
+function applyMarketSummary(
+  summary: TreemapResponse["summary"],
+  period: HeatmapPeriodKey,
+  remote: MarketSummarySnapshot | null
+): TreemapResponse["summary"] {
+  if (!remote) return summary;
+  return {
+    ...summary,
+    advanceCount: period === "day" ? remote.advanceCount : summary.advanceCount,
+    flatCount: period === "day" ? remote.flatCount : summary.flatCount,
+    declineCount: period === "day" ? remote.declineCount : summary.declineCount,
+    turnoverAmount: remote.turnoverAmount,
+    turnoverPreviousAmount: remote.turnoverPreviousAmount,
+    turnoverDelta: remote.turnoverDelta,
+  };
+}
+
 export async function getTreemapData(
   market: MarketKey,
   period: HeatmapPeriodKey = "day"
@@ -2396,20 +2161,7 @@ export async function getTreemapData(
     stockCount: marketStocks.length,
     boardCount: nodes.length,
     summary: {
-      advanceCount:
-        market === "all" && period === "day" && remoteSummary
-          ? remoteSummary.advanceCount
-          : computedSummary.advanceCount,
-      flatCount:
-        market === "all" && period === "day" && remoteSummary ? remoteSummary.flatCount : computedSummary.flatCount,
-      declineCount:
-        market === "all" && period === "day" && remoteSummary
-          ? remoteSummary.declineCount
-          : computedSummary.declineCount,
-      turnoverAmount: market === "all" && remoteSummary ? remoteSummary.turnoverAmount : computedSummary.turnoverAmount,
-      turnoverPreviousAmount:
-        market === "all" && remoteSummary ? remoteSummary.turnoverPreviousAmount : computedSummary.turnoverPreviousAmount,
-      turnoverDelta: market === "all" && remoteSummary ? remoteSummary.turnoverDelta : computedSummary.turnoverDelta,
+      ...applyMarketSummary(computedSummary, period, market === "all" ? remoteSummary : null),
       indexChangePct: remoteIndexChangePct !== null && Number.isFinite(remoteIndexChangePct)
         ? remoteIndexChangePct
         : computedIndexChangePct,
@@ -2645,9 +2397,17 @@ export async function getOverviewData(
 
   hasLoggedFallbackWarning = false;
 
-  const liveQuotes = quoteResult.value.quotes;
-  const quoteStocks = getStocksForQuoteSnapshot(quoteResult.value);
-  const indexSummaries = indexResult.status === "fulfilled" ? indexResult.value.summaries : null;
+  return buildLiveOverview(period, quoteResult.value, indexResult.status === "fulfilled" ? indexResult.value : null);
+}
+
+async function buildLiveOverview(
+  period: HeatmapPeriodKey,
+  snapshot: QuoteSnapshot,
+  indexes: MarketIndexSnapshot | null
+): Promise<MarketOverviewResponse> {
+  const liveQuotes = snapshot.quotes;
+  const quoteStocks = getStocksForQuoteSnapshot(snapshot);
+  const indexSummaries = indexes?.summaries;
 
   const markets: MarketOverviewItem[] = await Promise.all(
     marketKeys.map(async (market) => {
@@ -2663,15 +2423,15 @@ export async function getOverviewData(
         market,
         changePct: Number.isFinite(changePct) ? changePct : 0,
         stockCount: stocks.length,
-        updatedAt: quoteResult.value.updatedAt,
+        updatedAt: snapshot.updatedAt,
       };
     })
   );
 
   return {
     period,
-    updatedAt: quoteResult.value.updatedAt,
+    updatedAt: snapshot.updatedAt,
     markets,
-    source: quoteResult.value.source === "direct" ? "direct" : "stale",
+    source: snapshot.source === "direct" ? "direct" : "stale",
   };
 }

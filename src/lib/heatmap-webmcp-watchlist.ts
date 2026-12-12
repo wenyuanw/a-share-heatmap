@@ -1,5 +1,5 @@
-import { resolveStocksByCodes, searchStocks } from "@/lib/market-heatmap";
-import { watchlistMaxCount, type HeatmapPeriodKey } from "@/lib/market-heatmap";
+import { createStockDirectory, type StockSearchItem } from "@/lib/stock-directory";
+import { watchlistMaxCount, type HeatmapPeriodKey } from "@/lib/heatmap-model";
 import {
   type HeatmapWebMcpContext,
 } from "@/lib/heatmap-webmcp-types";
@@ -14,7 +14,19 @@ function validateLimit(input: Record<string, unknown>, fallback: number, max: nu
   return raw;
 }
 
-function resolveWatchlistItem(input: Record<string, unknown>): WatchlistItem {
+// If a cached page lost its versioned directory during a deployment, the
+// regular search API can still resolve WebMCP queries and exact stock codes.
+async function searchDirectory(query: string, limit: number) {
+  const response = await fetch("/api/heatmap/search?" + new URLSearchParams({ q: query, limit: String(limit) }));
+  if (!response.ok) throw new Error("Stock search unavailable");
+  const { items } = await response.json() as { items: StockSearchItem[] };
+  return items;
+}
+
+async function resolveWatchlistItem(
+  input: Record<string, unknown>,
+  directory: ReturnType<typeof createStockDirectory> | null
+): Promise<WatchlistItem> {
   const code = typeof input.code === "string" ? input.code.trim() : "";
   const query = typeof input.query === "string" ? input.query.trim() : "";
   if ((code && query) || (!code && !query)) {
@@ -22,7 +34,8 @@ function resolveWatchlistItem(input: Record<string, unknown>): WatchlistItem {
   }
 
   if (code) {
-    const matches = resolveStocksByCodes([code]);
+    const source = directory ?? createStockDirectory(await searchDirectory(code, 20), () => ({ value: 0 }));
+    const matches = source.resolveStocksByCodes([code]);
     if (matches.length === 0) throw new Error(`Stock code "${code}" was not found.`);
     if (matches.length > 1) throw new Error(`Stock code "${code}" is ambiguous; use a code with .SH, .SZ, or .BJ.`);
     const stock = matches[0];
@@ -35,7 +48,7 @@ function resolveWatchlistItem(input: Record<string, unknown>): WatchlistItem {
     };
   }
 
-  const matches = searchStocks(query, 8);
+  const matches = directory?.searchStocks(query, 8) ?? await searchDirectory(query, 8);
   if (matches.length === 0) throw new Error(`No stock matched query "${query}".`);
   if (matches.length > 1 && !matches.some((stock) => stock.name === query || stock.code === query.toUpperCase())) {
     throw new Error(`Query "${query}" matched multiple stocks; call search_stocks first and use an exact code.`);
@@ -72,6 +85,8 @@ async function loadWatchlistQuotes(context: HeatmapWebMcpContext, period: Heatma
 }
 
 export function createHeatmapWatchlistWebMcpTools(context: HeatmapWebMcpContext): WebMcpToolDefinition[] {
+  const { seedStocks } = context.stateRef.current;
+  const directory = seedStocks.length ? createStockDirectory(seedStocks, (stock) => stock) : null;
   const searchTool: WebMcpToolDefinition = {
     name: "search_stocks",
     title: "Search stocks",
@@ -89,7 +104,7 @@ export function createHeatmapWatchlistWebMcpTools(context: HeatmapWebMcpContext)
     execute: async (input) => {
       if (typeof input.query !== "string" || !input.query.trim()) throw new Error("query must be a non-empty string.");
       const limit = validateLimit(input, 8, 20);
-      return { query: input.query.trim(), matches: searchStocks(input.query, limit) };
+      return { query: input.query.trim(), matches: directory?.searchStocks(input.query, limit) ?? await searchDirectory(input.query, limit) };
     },
   };
 
@@ -135,7 +150,7 @@ export function createHeatmapWatchlistWebMcpTools(context: HeatmapWebMcpContext)
     annotations: { readOnlyHint: false, untrustedContentHint: false },
     execute: async (input) => {
       const state = context.stateRef.current;
-      const item = resolveWatchlistItem(input);
+      const item = await resolveWatchlistItem(input, directory);
       if (state.watchlist.some((current) => current.code === item.code)) {
         throw new Error(`${item.name} (${item.code}) is already in the watchlist.`);
       }

@@ -7,6 +7,7 @@ import { type HeatTheme } from "@/lib/heatmap-themes";
 import { getChangeTextColor } from "./colors";
 import { formatBoardTrendCounts, formatChange, formatPrice, getDailyKlineUrl, getSparklineUrl } from "./format";
 import { type DisplayMode, type InspectorSortKey, type PriceColorMode } from "./types";
+import { StockList } from "./stock-list";
 import { InspectorSortControls } from "./inspector-parts";
 
 export type MobileStockSheetStock = {
@@ -171,9 +172,13 @@ export function MobileStockSheet({
                 onChange={onSortChange}
               />
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
-              {stock && (
-                <div className="sticky top-0 z-10 flex w-full items-center gap-3 border-b border-b-slate-800/80 bg-[#1a212b] px-4 py-2.5 text-left text-[13px] shadow-[0_8px_16px_rgba(0,0,0,0.28)]">
+            <StockList
+              items={stocks}
+              className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]"
+              estimatedRowHeight={41}
+            >
+              {(item, loadImage) => stock && item.code === stock.code ? (
+                <div key={stock.code} className="sticky top-0 z-10 flex w-full items-center gap-3 border-b border-b-slate-800/80 bg-[#1a212b] px-4 py-2.5 text-left text-[13px] shadow-[0_8px_16px_rgba(0,0,0,0.28)]">
                   <span className="min-w-0 flex-1 truncate font-semibold text-white">{stock.name}</span>
                   <img
                     src={getSparklineUrl(stock.code)}
@@ -195,39 +200,36 @@ export function MobileStockSheet({
                     {formatChange(stock.changePct)}
                   </span>
                 </div>
-              )}
-              {stocks
-                .filter((item) => item.code !== stock?.code)
-                .map((item) => (
-                  <button
-                    type="button"
-                    key={item.code}
-                    onClick={() => onSelectStock(item.code)}
-                    className="flex w-full items-center gap-3 border-b border-b-slate-800/80 px-4 py-2.5 text-left text-[13px] text-slate-200 transition-colors hover:bg-slate-800/40"
+              ) : (
+                <button
+                  type="button"
+                  key={item.code}
+                  onClick={() => onSelectStock(item.code)}
+                  className="flex w-full items-center gap-3 border-b border-b-slate-800/80 px-4 py-2.5 text-left text-[13px] text-slate-200 transition-colors hover:bg-slate-800/40"
+                >
+                  <span className="min-w-0 flex-1 truncate font-medium">{item.name}</span>
+                  <img
+                    src={loadImage ? getSparklineUrl(item.code) : undefined}
+                    alt=""
+                    className="h-5 w-[72px] shrink-0 object-contain opacity-90"
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                  />
+                  <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-slate-300">
+                    {formatPrice(item.price)}
+                  </span>
+                  <span
+                    className="w-16 shrink-0 text-right text-[12px] font-semibold tabular-nums"
+                    style={{
+                      color: getChangeTextColor(heatTheme, item.changePct, priceColorMode, displayMode),
+                    }}
                   >
-                    <span className="min-w-0 flex-1 truncate font-medium">{item.name}</span>
-                    <img
-                      src={getSparklineUrl(item.code)}
-                      alt=""
-                      className="h-5 w-[72px] shrink-0 object-contain opacity-90"
-                      loading="lazy"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                    />
-                    <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-slate-300">
-                      {formatPrice(item.price)}
-                    </span>
-                    <span
-                      className="w-16 shrink-0 text-right text-[12px] font-semibold tabular-nums"
-                      style={{
-                        color: getChangeTextColor(heatTheme, item.changePct, priceColorMode, displayMode),
-                      }}
-                    >
-                      {formatChange(item.changePct)}
-                    </span>
-                  </button>
-                ))}
-            </div>
+                    {formatChange(item.changePct)}
+                  </span>
+                </button>
+              )}
+            </StockList>
           </div>
         )}
       </div>

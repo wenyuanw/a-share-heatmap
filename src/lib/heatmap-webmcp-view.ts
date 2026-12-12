@@ -4,7 +4,7 @@ import {
   isHeatmapUniverse,
   marketKeys,
   type HeatmapUniverse,
-} from "@/lib/market-heatmap";
+} from "@/lib/heatmap-model";
 import {
   getCurrentTreemapData,
   getCurrentTreemapStocks,

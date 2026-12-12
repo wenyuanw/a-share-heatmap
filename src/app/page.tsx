@@ -1,4 +1,5 @@
 import { MarketHeatmap } from "@/components/market-heatmap";
+import { getHeatmapSeed } from "@/lib/market-heatmap";
 import { defaultLocale } from "@/lib/i18n";
 
 export default function HomePage() {
@@ -8,7 +9,7 @@ export default function HomePage() {
       <p className="sr-only">
         A 股热力图按行业与市值权重展示沪深两市个股，用颜色呈现涨跌幅，支持缩放、拖拽、全屏与截图分享。
       </p>
-      <MarketHeatmap locale={defaultLocale} />
+      <MarketHeatmap locale={defaultLocale} seedVersion={getHeatmapSeed().version} />
     </main>
   );
 }
