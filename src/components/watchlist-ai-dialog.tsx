@@ -596,7 +596,7 @@ export function WatchlistAiDialog({
             )
           ) : (
             <div className="space-y-3">
-              <div className="relative overflow-hidden border border-border bg-background">
+              <div className="relative min-h-12 overflow-hidden border border-border bg-background">
                 <img
                   src={previewUrl}
                   alt=""

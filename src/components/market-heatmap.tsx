@@ -961,10 +961,10 @@ export function MarketHeatmap({ locale: initialLocale, seedVersion }: {
   }, []);
 
   const commitChangeRangeInputs = useCallback(
-    (minRaw = changeRangeMinInput, maxRaw = changeRangeMaxInput) => {
+    () => {
       applyChangeRange({
-        min: parseChangeRangeInput(minRaw, changeRangeFilter.min),
-        max: parseChangeRangeInput(maxRaw, changeRangeFilter.max),
+        min: parseChangeRangeInput(changeRangeMinInput, changeRangeFilter.min),
+        max: parseChangeRangeInput(changeRangeMaxInput, changeRangeFilter.max),
       });
     },
     [applyChangeRange, changeRangeFilter.max, changeRangeFilter.min, changeRangeMaxInput, changeRangeMinInput]
