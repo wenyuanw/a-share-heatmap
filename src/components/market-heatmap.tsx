@@ -86,6 +86,7 @@ import { useHeatmapViewData } from "@/hooks/use-heatmap-view-data";
 import { GitHubMark } from "@/components/heatmap/github-mark";
 import { InspectorHeaderSparkline, InspectorSortControls } from "@/components/heatmap/inspector-parts";
 import { StockList } from "@/components/heatmap/stock-list";
+import { isDoubleTap, type Tap } from "@/components/heatmap/tap";
 import { MobileStockSheet } from "@/components/heatmap/mobile-stock-sheet";
 import { HeatmapLoadingOverlay } from "@/components/heatmap/loading-overlay";
 import { RewardTipTrigger } from "@/components/heatmap/reward-tip";
@@ -391,9 +392,7 @@ export function MarketHeatmap({ locale: initialLocale, seedVersion }: {
     pinchCenterY: number;
     pinchWorldX: number;
     pinchWorldY: number;
-    lastTapTs: number;
-    lastTapX: number;
-    lastTapY: number;
+    lastTap: Tap | null;
   }>({
     mode: "idle",
     startClientX: 0,
@@ -410,9 +409,7 @@ export function MarketHeatmap({ locale: initialLocale, seedVersion }: {
     pinchCenterY: 0,
     pinchWorldX: 0,
     pinchWorldY: 0,
-    lastTapTs: 0,
-    lastTapX: 0,
-    lastTapY: 0,
+    lastTap: null,
   });
 
   const handleHeatmapBordersChange = useCallback((enabled: boolean) => {
@@ -2506,6 +2503,7 @@ export function MarketHeatmap({ locale: initialLocale, seedVersion }: {
 
       if (event.touches.length === 2) {
         event.preventDefault();
+        state.lastTap = null;
         const bounds = canvasEl.getBoundingClientRect();
         const center = midpoint(event.touches);
         const cursorX = center.x - bounds.left;
@@ -2615,32 +2613,14 @@ export function MarketHeatmap({ locale: initialLocale, seedVersion }: {
         if (isMobile && event.cancelable) {
           event.preventDefault();
         }
-        const now = Date.now();
-        const sinceLastTap = now - state.lastTapTs;
-        const tapDistance = Math.hypot(
-          state.startClientX - state.lastTapX,
-          state.startClientY - state.lastTapY
-        );
-
-        if (state.lastTapTs > 0 && sinceLastTap < 320 && tapDistance < 32) {
-          const consumed = handleCanvasDoubleTap(state.startClientX, state.startClientY);
-          state.lastTapTs = 0;
-          state.lastTapX = 0;
-          state.lastTapY = 0;
-          if (consumed) {
-            if (event.touches.length === 0) {
-              state.mode = "idle";
-              state.moved = false;
-            }
-            return;
-          }
-        } else {
-          state.lastTapTs = now;
-          state.lastTapX = state.startClientX;
-          state.lastTapY = state.startClientY;
+        const tap = { clientX: state.startClientX, clientY: state.startClientY, timeStamp: event.timeStamp };
+        const doubleTap = isDoubleTap(state.lastTap, tap);
+        state.lastTap = doubleTap ? null : tap;
+        if (!doubleTap || !handleCanvasDoubleTap(tap.clientX, tap.clientY)) {
+          handleCanvasTap(tap.clientX, tap.clientY);
         }
-
-        handleCanvasTap(state.startClientX, state.startClientY);
+      } else {
+        state.lastTap = null;
       }
 
       if (event.touches.length === 0) {
@@ -4364,6 +4344,16 @@ export function MarketHeatmap({ locale: initialLocale, seedVersion }: {
           sortKey={inspectorSortKey}
           isInWatchlist={Boolean(activeInspectorStock && watchlistCodes.includes(activeInspectorStock.code))}
           onSortChange={setInspectorSortKey}
+          onClickCapture={(event) => {
+            // The sheet opens immediately. A second tap at the same position
+            // still belongs to the chart, before a sheet action can fire.
+            const previous = touchStateRef.current.lastTap;
+            touchStateRef.current.lastTap = null;
+            if (event.detail === 0 || !isDoubleTap(previous, event)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            toggleBoardFilter(selectedBoardName);
+          }}
           onClose={closeMobileSheet}
           onSelectStock={setSelectedStockCode}
           onToggleWatchlist={() => {

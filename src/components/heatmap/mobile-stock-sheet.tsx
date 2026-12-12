@@ -1,6 +1,7 @@
 "use client";
 
 import { ExternalLink, Star, X } from "lucide-react";
+import type { MouseEventHandler } from "react";
 import { cn } from "@/lib/utils";
 import { type HeatmapMessages } from "@/lib/i18n";
 import { type HeatTheme } from "@/lib/heatmap-themes";
@@ -31,6 +32,7 @@ export function MobileStockSheet({
   sortKey,
   isInWatchlist,
   onSortChange,
+  onClickCapture,
   onClose,
   onSelectStock,
   onToggleWatchlist,
@@ -51,13 +53,19 @@ export function MobileStockSheet({
   sortKey: InspectorSortKey;
   isInWatchlist: boolean;
   onSortChange: (next: InspectorSortKey) => void;
+  onClickCapture: MouseEventHandler<HTMLDivElement>;
   onClose: () => void;
   onSelectStock: (code: string) => void;
   onToggleWatchlist: () => void;
   onOpenXueqiu: (code: string) => void;
 }) {
   return (
-    <div className="fixed inset-0 z-[9998] flex flex-col justify-end" role="dialog" aria-modal="true">
+    <div
+      className="fixed inset-0 z-[9998] flex flex-col justify-end"
+      role="dialog"
+      aria-modal="true"
+      onClickCapture={onClickCapture}
+    >
       <button
         type="button"
         aria-label={messages.closeSheet}
