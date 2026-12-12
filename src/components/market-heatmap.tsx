@@ -4344,15 +4344,14 @@ export function MarketHeatmap({ locale: initialLocale, seedVersion }: {
           sortKey={inspectorSortKey}
           isInWatchlist={Boolean(activeInspectorStock && watchlistCodes.includes(activeInspectorStock.code))}
           onSortChange={setInspectorSortKey}
-          onClickCapture={(event) => {
+          onTap={(tap) => {
             // The sheet opens immediately. A second tap at the same position
             // still belongs to the chart, before a sheet action can fire.
             const previous = touchStateRef.current.lastTap;
             touchStateRef.current.lastTap = null;
-            if (event.detail === 0 || !isDoubleTap(previous, event)) return;
-            event.preventDefault();
-            event.stopPropagation();
+            if (!isDoubleTap(previous, tap)) return false;
             toggleBoardFilter(selectedBoardName);
+            return true;
           }}
           onClose={closeMobileSheet}
           onSelectStock={setSelectedStockCode}

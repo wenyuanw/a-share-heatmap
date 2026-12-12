@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink, Star, X } from "lucide-react";
-import type { MouseEventHandler } from "react";
+import { useRef } from "react";
 import { cn } from "@/lib/utils";
 import { type HeatmapMessages } from "@/lib/i18n";
 import { type HeatTheme } from "@/lib/heatmap-themes";
@@ -10,6 +10,7 @@ import { formatBoardTrendCounts, formatChange, formatPrice, getDailyKlineUrl, ge
 import { type DisplayMode, type InspectorSortKey, type PriceColorMode } from "./types";
 import { StockList } from "./stock-list";
 import { InspectorSortControls } from "./inspector-parts";
+import type { Tap } from "./tap";
 
 export type MobileStockSheetStock = {
   code: string;
@@ -32,7 +33,7 @@ export function MobileStockSheet({
   sortKey,
   isInWatchlist,
   onSortChange,
-  onClickCapture,
+  onTap,
   onClose,
   onSelectStock,
   onToggleWatchlist,
@@ -53,18 +54,32 @@ export function MobileStockSheet({
   sortKey: InspectorSortKey;
   isInWatchlist: boolean;
   onSortChange: (next: InspectorSortKey) => void;
-  onClickCapture: MouseEventHandler<HTMLDivElement>;
+  onTap: (tap: Tap) => boolean;
   onClose: () => void;
   onSelectStock: (code: string) => void;
   onToggleWatchlist: () => void;
   onOpenXueqiu: (code: string) => void;
 }) {
+  const touchRelease = useRef<Tap | null>(null);
+
   return (
     <div
       className="fixed inset-0 z-[9998] flex flex-col justify-end"
       role="dialog"
       aria-modal="true"
-      onClickCapture={onClickCapture}
+      onPointerUpCapture={(event) => {
+        // Safari can delay the click. Measure the tap at finger lift, but
+        // wait for a click so a scroll cannot focus a board.
+        const { pointerType, isPrimary, clientX, clientY, timeStamp } = event;
+        touchRelease.current = pointerType === "touch" && isPrimary ? { clientX, clientY, timeStamp } : null;
+      }}
+      onClickCapture={(event) => {
+        const tap = touchRelease.current;
+        touchRelease.current = null;
+        if (!tap || event.detail === 0 || !onTap(tap)) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
     >
       <button
         type="button"
