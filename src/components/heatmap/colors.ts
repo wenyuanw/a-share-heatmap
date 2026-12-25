@@ -27,9 +27,10 @@ export function getBoardHeaderColor(
   theme: HeatTheme,
   changePct: number | null,
   colorMode: PriceColorMode,
-  displayMode: DisplayMode = "dark"
+  displayMode: DisplayMode = "dark",
+  level: "primary" | "sub" = "primary"
 ) {
-  return boardHeaderColorFromTheme(theme, changePct ?? 0, colorMode === "red-rise", displayMode);
+  return boardHeaderColorFromTheme(theme, changePct ?? 0, colorMode === "red-rise", displayMode, level);
 }
 
 export function getChangeTextColor(

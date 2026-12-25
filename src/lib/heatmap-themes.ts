@@ -43,18 +43,18 @@ export const builtinHeatThemes: HeatTheme[] = [
     nameEn: "Classic",
     builtin: true,
     dark: {
-      flat: rgb(72, 79, 92),
-      positiveSoft: rgb(140, 72, 76),
-      positiveStrong: rgb(255, 30, 34),
-      negativeSoft: rgb(40, 126, 76),
-      negativeStrong: rgb(26, 214, 66),
+      flat: rgb(56, 62, 74),
+      positiveSoft: rgb(138, 62, 66),
+      positiveStrong: rgb(220, 42, 48),
+      negativeSoft: rgb(34, 114, 76),
+      negativeStrong: rgb(22, 154, 88),
     },
     light: {
-      flat: rgb(120, 132, 148),
-      positiveSoft: rgb(190, 78, 82),
-      positiveStrong: rgb(245, 42, 48),
-      negativeSoft: rgb(42, 148, 98),
-      negativeStrong: rgb(30, 220, 80),
+      flat: rgb(122, 132, 146),
+      positiveSoft: rgb(192, 78, 82),
+      positiveStrong: rgb(218, 40, 48),
+      negativeSoft: rgb(36, 138, 92),
+      negativeStrong: rgb(18, 152, 86),
     },
   },
   {
@@ -443,21 +443,38 @@ export function boardHeaderColorFromTheme(
   theme: HeatTheme,
   changePct: number,
   redMeansRise: boolean,
-  displayMode: "dark" | "light"
+  displayMode: "dark" | "light",
+  level: "primary" | "sub" = "primary"
 ) {
   const stops = displayMode === "light" ? theme.light : theme.dark;
   const amplitude = Math.min(1, Math.max(0, Math.abs(changePct) / 10));
   const strength = Math.pow(amplitude, 0.82);
 
   if (Math.abs(changePct) < 0.1) {
-    return formatRgbCss(darkenRgb(stops.flat, displayMode === "light" ? 0.18 : 0.12));
+    const flatDarken =
+      level === "primary"
+        ? displayMode === "light"
+          ? 0.2
+          : 0.22
+        : displayMode === "light"
+          ? 0.12
+          : 0.11;
+    return formatRgbCss(darkenRgb(stops.flat, flatDarken));
   }
 
   const isRise = changePct > 0;
   const usePositive = redMeansRise ? isRise : !isRise;
   const soft = usePositive ? stops.positiveSoft : stops.negativeSoft;
   const strong = usePositive ? stops.positiveStrong : stops.negativeStrong;
-  return formatRgbCss(darkenRgb(mixRgb(soft, strong, strength), displayMode === "light" ? 0.12 : 0.08));
+  const toneDarken =
+    level === "primary"
+      ? displayMode === "light"
+        ? 0.17
+        : 0.19
+      : displayMode === "light"
+        ? 0.08
+        : 0.08;
+  return formatRgbCss(darkenRgb(mixRgb(soft, strong, strength), toneDarken));
 }
 
 export function legendGradientFromTheme(

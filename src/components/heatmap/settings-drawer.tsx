@@ -81,7 +81,7 @@ function SegmentedControl<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className={cn("grid w-full gap-1 border border-border bg-background/60 p-1 md:w-72", className)}
+      className={cn("grid w-full gap-1 rounded-md border border-border/80 bg-background/60 p-1 md:w-72", className)}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       {options.map((option) => {
@@ -93,9 +93,9 @@ function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             aria-pressed={active}
             className={cn(
-              "flex min-h-9 min-w-0 items-center justify-center gap-1.5 px-2 py-1.5 text-center text-[13px] font-semibold leading-tight transition-colors md:min-h-8",
+              "flex min-h-9 min-w-0 items-center justify-center gap-1.5 rounded-[5px] px-2 py-1.5 text-center text-[13px] font-semibold leading-tight transition-colors md:min-h-8",
               active
-                ? "bg-brand/18 text-foreground shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--brand)_65%,transparent)]"
+                ? "bg-brand/16 text-foreground shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--brand)_55%,transparent)]"
                 : "text-muted-foreground hover:bg-muted hover:text-foreground"
             )}
           >
@@ -399,11 +399,11 @@ export function SettingsDrawer({
       aria-labelledby={titleId}
     >
       <button type="button" className="absolute inset-0" aria-label={messages.closeSheet} onClick={onClose} />
-      <section className="relative flex h-[92dvh] w-full flex-col overflow-hidden rounded-t-lg border border-b-0 border-border bg-card text-card-foreground shadow-[0_-24px_100px_rgba(0,0,0,0.48)] md:h-[min(46rem,100%)] md:max-w-[58rem] md:rounded-lg md:border-b md:shadow-[0_24px_100px_rgba(0,0,0,0.48)]">
+      <section className="relative flex h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-b-0 border-border/80 bg-card text-card-foreground shadow-[0_-24px_100px_rgba(0,0,0,0.44)] md:h-[min(46rem,100%)] md:max-w-[58rem] md:rounded-xl md:border-b md:shadow-[0_24px_100px_rgba(0,0,0,0.44)]">
         <div className="flex items-center justify-center pt-2 md:hidden">
-          <span className="h-1 w-10 rounded-full bg-muted-foreground/40" aria-hidden />
+          <span className="h-1 w-10 rounded-full bg-muted-foreground/35" aria-hidden />
         </div>
-        <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
+        <header className="flex items-start justify-between gap-3 border-b border-border/80 px-4 py-3">
           <div className="min-w-0">
             <h2 id={titleId} className="text-lg font-semibold leading-tight">{messages.settingsTitle}</h2>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{messages.settingsDescription}</p>
@@ -412,14 +412,14 @@ export function SettingsDrawer({
             type="button"
             onClick={onClose}
             aria-label={messages.closeSheet}
-            className="inline-flex size-9 shrink-0 items-center justify-center border border-border bg-background/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border/80 bg-background/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <X className="size-4" />
           </button>
         </header>
 
         <div className="grid min-h-0 flex-1 grid-rows-[48px_minmax(0,1fr)] md:grid-cols-[168px_minmax(0,1fr)] md:grid-rows-1">
-          <nav className="flex h-12 min-h-12 gap-1 overflow-x-auto overflow-y-hidden border-b border-border bg-muted/20 px-2 py-1.5 md:h-auto md:min-h-0 md:flex-col md:overflow-x-visible md:border-b-0 md:border-r md:p-2">
+          <nav className="flex h-12 min-h-12 gap-1 overflow-x-auto overflow-y-hidden border-b border-border/80 bg-muted/20 px-2 py-1.5 md:h-auto md:min-h-0 md:flex-col md:overflow-x-visible md:border-b-0 md:border-r md:p-2">
             {tabs.map((item) => {
               const Icon = item.icon;
               const active = tab === item.key;
@@ -430,10 +430,10 @@ export function SettingsDrawer({
                   type="button"
                   onClick={() => onTabChange(item.key)}
                   className={cn(
-                    "inline-flex h-9 shrink-0 items-center gap-2 border px-3 text-left text-sm font-medium leading-none transition-colors md:w-full",
+                    "inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-left text-sm font-medium leading-none transition-colors md:w-full",
                     active
-                      ? "border-brand/60 bg-brand/15 text-foreground"
-                      : "border-transparent text-muted-foreground hover:border-border hover:bg-background/70 hover:text-foreground"
+                      ? "border-brand/50 bg-brand/14 text-foreground"
+                      : "border-transparent text-muted-foreground hover:border-border/70 hover:bg-background/70 hover:text-foreground"
                   )}
                 >
                   <Icon className="size-4 shrink-0" />
@@ -586,7 +586,7 @@ export function SettingsDrawer({
                           }
                         }}
                         aria-label={messages.settingsRefreshIntervalLabel}
-                        className="h-10 w-24 border border-border bg-background px-3 text-sm font-semibold text-foreground transition-colors outline-none focus:border-brand/70 focus:ring-2 focus:ring-brand/30"
+                        className="h-10 w-24 rounded-md border border-border/80 bg-background px-3 text-sm font-semibold text-foreground transition-colors outline-none focus:border-brand/70 focus:ring-2 focus:ring-brand/30"
                       />
                       <span className="text-xs text-muted-foreground">
                         {messages.settingsRefreshIntervalUnit}

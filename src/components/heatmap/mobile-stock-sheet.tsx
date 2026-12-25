@@ -61,6 +61,7 @@ export function MobileStockSheet({
   onOpenXueqiu: (code: string) => void;
 }) {
   const touchRelease = useRef<Tap | null>(null);
+  const isLightMode = displayMode === "light";
 
   return (
     <div
@@ -85,23 +86,55 @@ export function MobileStockSheet({
         type="button"
         aria-label={messages.closeSheet}
         onClick={onClose}
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        className={cn(
+          "absolute inset-0 backdrop-blur-sm",
+          isLightMode ? "bg-slate-950/32" : "bg-black/60"
+        )}
       />
-      <div className="relative flex max-h-[82vh] w-full flex-col rounded-t-2xl border-t border-slate-700/80 bg-[#0f1319] text-slate-100 shadow-[0_-20px_60px_rgba(0,0,0,0.5)]">
+      <div
+        className={cn(
+          "relative flex max-h-[82vh] w-full flex-col rounded-t-2xl border-t shadow-[0_-20px_60px_rgba(0,0,0,0.35)]",
+          isLightMode
+            ? "border-slate-900/10 bg-[#f7f8fa] text-slate-900"
+            : "border-white/10 bg-[#12161e] text-slate-100"
+        )}
+      >
         <div className="flex items-center justify-center pt-2">
-          <span className="h-1 w-10 rounded-full bg-slate-600/80" aria-hidden />
+          <span
+            className={cn("h-1 w-10 rounded-full", isLightMode ? "bg-slate-300" : "bg-white/20")}
+            aria-hidden
+          />
         </div>
 
         <div className="flex items-start justify-between gap-3 px-4 pt-2 pb-3">
           <div className="min-w-0">
-            <p className="text-[12px] font-medium tracking-[0.04em] text-slate-400">{title ?? ""}</p>
+            <p
+              className={cn(
+                "text-[12px] font-medium tracking-[0.04em]",
+                isLightMode ? "text-slate-500" : "text-slate-400"
+              )}
+            >
+              {title ?? ""}
+            </p>
             {stock ? (
               <>
-                <p className="mt-1 text-[18px] font-semibold leading-tight text-white [word-break:keep-all]">
+                <p
+                  className={cn(
+                    "mt-1 text-[18px] font-semibold leading-tight [word-break:keep-all]",
+                    isLightMode ? "text-slate-950" : "text-white"
+                  )}
+                >
                   {stock.name}
                 </p>
                 <div className="mt-1 flex items-baseline gap-3 tabular-nums">
-                  <span className="text-[20px] font-semibold text-white">{formatPrice(stock.price)}</span>
+                  <span
+                    className={cn(
+                      "text-[20px] font-semibold",
+                      isLightMode ? "text-slate-950" : "text-white"
+                    )}
+                  >
+                    {formatPrice(stock.price)}
+                  </span>
                   <span
                     className="text-[15px] font-semibold"
                     style={{
@@ -113,14 +146,21 @@ export function MobileStockSheet({
                 </div>
               </>
             ) : (
-              <p className="mt-1 text-[13px] text-slate-400">{messages.mobileTapHint}</p>
+              <p className={cn("mt-1 text-[13px]", isLightMode ? "text-slate-500" : "text-slate-400")}>
+                {messages.mobileTapHint}
+              </p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={messages.closeSheet}
-            className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-slate-700/80 bg-slate-800/60 text-slate-200 transition-colors hover:bg-slate-700/80"
+            className={cn(
+              "inline-flex size-9 shrink-0 items-center justify-center rounded-full border transition-colors",
+              isLightMode
+                ? "border-slate-900/10 bg-white text-slate-600 hover:bg-slate-100"
+                : "border-white/10 bg-white/[0.06] text-slate-200 hover:bg-white/[0.12]"
+            )}
           >
             <X className="size-4" />
           </button>
@@ -128,7 +168,12 @@ export function MobileStockSheet({
 
         {stock && (
           <>
-            <div className="mx-4 mb-3 flex justify-center overflow-hidden rounded-md border border-slate-700/80 bg-white px-2 py-1">
+            <div
+              className={cn(
+                "mx-4 mb-3 flex justify-center overflow-hidden rounded-lg border bg-white px-2 py-1",
+                isLightMode ? "border-slate-900/10" : "border-white/10"
+              )}
+            >
               <img
                 src={getDailyKlineUrl(stock.code)}
                 alt={`${stock.name} K-line`}
@@ -146,8 +191,12 @@ export function MobileStockSheet({
                 className={cn(
                   "inline-flex flex-1 items-center justify-center gap-2 rounded-md border px-3 py-2 text-[13px] font-medium transition-colors",
                   isInWatchlist
-                    ? "border-amber-400/70 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
-                    : "border-slate-600 bg-slate-800/70 text-slate-100 hover:bg-slate-700/80"
+                    ? isLightMode
+                      ? "border-amber-500/50 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20"
+                      : "border-amber-400/60 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
+                    : isLightMode
+                      ? "border-slate-900/10 bg-white text-slate-800 hover:bg-slate-100"
+                      : "border-white/10 bg-white/[0.06] text-slate-100 hover:bg-white/[0.11]"
                 )}
               >
                 <Star className="size-3.5" fill={isInWatchlist ? "currentColor" : "none"} />
@@ -156,7 +205,12 @@ export function MobileStockSheet({
               <button
                 type="button"
                 onClick={() => onOpenXueqiu(stock.code)}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-md border border-slate-600 bg-slate-800/70 px-3 py-2 text-[13px] font-medium text-slate-100 transition-colors hover:bg-slate-700/80"
+                className={cn(
+                  "inline-flex flex-1 items-center justify-center gap-2 rounded-md border px-3 py-2 text-[13px] font-medium transition-colors",
+                  isLightMode
+                    ? "border-slate-900/10 bg-white text-slate-800 hover:bg-slate-100"
+                    : "border-white/10 bg-white/[0.06] text-slate-100 hover:bg-white/[0.11]"
+                )}
               >
                 <ExternalLink className="size-3.5" />
                 {messages.mobileOpenInXueqiu}
@@ -166,13 +220,28 @@ export function MobileStockSheet({
         )}
 
         {stocks.length > 0 && (
-          <div className="flex min-h-0 flex-1 flex-col border-t border-slate-700/80 bg-[#0b0e13]">
-            <div className="space-y-1 border-b border-slate-800/80 px-4 py-1.5">
-              <div className="flex items-center justify-between gap-2 text-[11px] font-medium tracking-[0.08em] text-slate-400">
+          <div
+            className={cn(
+              "flex min-h-0 flex-1 flex-col border-t",
+              isLightMode ? "border-slate-900/10 bg-white" : "border-white/10 bg-[#0d1016]"
+            )}
+          >
+            <div
+              className={cn(
+                "space-y-1 border-b px-4 py-1.5",
+                isLightMode ? "border-slate-200/80" : "border-white/[0.08]"
+              )}
+            >
+              <div
+                className={cn(
+                  "flex items-center justify-between gap-2 text-[11px] font-medium tracking-[0.08em]",
+                  isLightMode ? "text-slate-500" : "text-slate-400"
+                )}
+              >
                 <span className="min-w-0 truncate">{title ?? ""}</span>
                 {sectorStats ? (
                   <div className="flex shrink-0 items-baseline gap-2 tabular-nums">
-                    <span className="font-semibold text-slate-300">
+                    <span className={cn("font-semibold", isLightMode ? "text-slate-700" : "text-slate-300")}>
                       {formatBoardTrendCounts(messages, sectorStats.advanceCount, sectorStats.declineCount)}
                     </span>
                     <span
@@ -191,7 +260,7 @@ export function MobileStockSheet({
               <InspectorSortControls
                 sortKey={sortKey}
                 messages={messages}
-                tone="dark"
+                tone={isLightMode ? "light" : "dark"}
                 onChange={onSortChange}
               />
             </div>
@@ -201,8 +270,23 @@ export function MobileStockSheet({
               estimatedRowHeight={41}
             >
               {(item, loadImage) => stock && item.code === stock.code ? (
-                <div key={stock.code} className="sticky top-0 z-10 flex w-full items-center gap-3 border-b border-b-slate-800/80 bg-[#1a212b] px-4 py-2.5 text-left text-[13px] shadow-[0_8px_16px_rgba(0,0,0,0.28)]">
-                  <span className="min-w-0 flex-1 truncate font-semibold text-white">{stock.name}</span>
+                <div
+                  key={stock.code}
+                  className={cn(
+                    "sticky top-0 z-10 flex w-full items-center gap-3 border-b px-4 py-2.5 text-left text-[13px]",
+                    isLightMode
+                      ? "border-b-slate-200 bg-slate-100/95 shadow-[0_6px_14px_rgba(15,23,42,0.06)]"
+                      : "border-b-white/[0.08] bg-[#181e28] shadow-[0_8px_16px_rgba(0,0,0,0.28)]"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 truncate font-semibold",
+                      isLightMode ? "text-slate-950" : "text-white"
+                    )}
+                  >
+                    {stock.name}
+                  </span>
                   <img
                     src={getSparklineUrl(stock.code)}
                     alt=""
@@ -211,7 +295,12 @@ export function MobileStockSheet({
                     decoding="async"
                     referrerPolicy="no-referrer"
                   />
-                  <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-slate-300">
+                  <span
+                    className={cn(
+                      "w-14 shrink-0 text-right text-[12px] tabular-nums",
+                      isLightMode ? "text-slate-700" : "text-slate-300"
+                    )}
+                  >
                     {formatPrice(stock.price)}
                   </span>
                   <span
@@ -228,7 +317,12 @@ export function MobileStockSheet({
                   type="button"
                   key={item.code}
                   onClick={() => onSelectStock(item.code)}
-                  className="flex w-full items-center gap-3 border-b border-b-slate-800/80 px-4 py-2.5 text-left text-[13px] text-slate-200 transition-colors hover:bg-slate-800/40"
+                  className={cn(
+                    "flex w-full items-center gap-3 border-b px-4 py-2.5 text-left text-[13px] transition-colors",
+                    isLightMode
+                      ? "border-b-slate-200/80 text-slate-800 hover:bg-slate-50"
+                      : "border-b-white/[0.07] text-slate-200 hover:bg-white/[0.04]"
+                  )}
                 >
                   <span className="min-w-0 flex-1 truncate font-medium">{item.name}</span>
                   <img
@@ -239,7 +333,12 @@ export function MobileStockSheet({
                     decoding="async"
                     referrerPolicy="no-referrer"
                   />
-                  <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-slate-300">
+                  <span
+                    className={cn(
+                      "w-14 shrink-0 text-right text-[12px] tabular-nums",
+                      isLightMode ? "text-slate-600" : "text-slate-300"
+                    )}
+                  >
                     {formatPrice(item.price)}
                   </span>
                   <span

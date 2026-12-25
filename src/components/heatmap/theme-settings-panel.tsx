@@ -173,10 +173,10 @@ export function HeatThemeSettingsPanel({
               onClick={() => onHeatThemeIdChange(theme.id)}
               aria-pressed={active}
               className={cn(
-                "border px-2.5 py-1.5 text-left transition-colors",
+                "rounded-md border px-2.5 py-1.5 text-left transition-colors",
                 active
-                  ? "border-brand/70 bg-brand/15"
-                  : "border-border bg-background/70 hover:bg-muted",
+                  ? "border-brand/60 bg-brand/14"
+                  : "border-border/80 bg-background/70 hover:bg-muted",
                 isEditing && "cursor-not-allowed opacity-55"
               )}
             >
@@ -191,7 +191,7 @@ export function HeatThemeSettingsPanel({
                 )}
               </div>
               <div
-                className="mt-1.5 h-1.5 w-full border border-border/70"
+                className="mt-1.5 h-1.5 w-full rounded-full border border-border/50"
                 style={{
                   background: previewGradientFromStops(stops, priceColorMode === "red-rise"),
                 }}
@@ -207,7 +207,7 @@ export function HeatThemeSettingsPanel({
             <button
               type="button"
               onClick={startCreateCustom}
-              className="border border-border bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="rounded-md border border-border/80 bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               {messages.heatThemeCreateCustom}
             </button>
@@ -215,7 +215,7 @@ export function HeatThemeSettingsPanel({
               <button
                 type="button"
                 onClick={startEditExisting}
-                className="border border-border bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="rounded-md border border-border/80 bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
                 {messages.heatThemeEdit}
               </button>
@@ -223,7 +223,7 @@ export function HeatThemeSettingsPanel({
             <button
               type="button"
               onClick={handleExport}
-              className="inline-flex items-center gap-1 border border-border bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <Download className="size-3" />
               {messages.heatThemeExport}
@@ -231,7 +231,7 @@ export function HeatThemeSettingsPanel({
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
-              className="border border-border bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="rounded-md border border-border/80 bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               {messages.heatThemeImport}
             </button>
@@ -239,7 +239,7 @@ export function HeatThemeSettingsPanel({
               <button
                 type="button"
                 onClick={handleDeleteCustom}
-                className="border border-border bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-destructive transition-colors hover:bg-muted"
+                className="rounded-md border border-border/80 bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-destructive transition-colors hover:bg-muted"
               >
                 {messages.heatThemeDeleteCustom}
               </button>
@@ -256,7 +256,7 @@ export function HeatThemeSettingsPanel({
       </div>
 
       {draftTheme && editingStops && (
-        <div className="space-y-2.5 border border-brand/40 bg-brand/5 p-2.5">
+        <div className="space-y-2.5 rounded-lg border border-brand/35 bg-brand/5 p-2.5">
           <p className="text-[11px] leading-relaxed text-muted-foreground">{messages.heatThemeEditingHint}</p>
 
           <div className="grid gap-1.5 sm:grid-cols-2">
@@ -267,7 +267,7 @@ export function HeatThemeSettingsPanel({
                 onChange={(event) =>
                   updateDraft((theme) => ({ ...theme, nameZh: event.target.value }))
                 }
-                className="w-full border border-border bg-background px-2 py-1.5 text-[12px] text-foreground outline-none focus:border-brand/60"
+                className="w-full rounded-md border border-border/80 bg-background px-2 py-1.5 text-[12px] text-foreground outline-none focus:border-brand/60"
               />
             </label>
             <label className="space-y-1 text-[11px] text-muted-foreground">
@@ -277,7 +277,7 @@ export function HeatThemeSettingsPanel({
                 onChange={(event) =>
                   updateDraft((theme) => ({ ...theme, nameEn: event.target.value }))
                 }
-                className="w-full border border-border bg-background px-2 py-1.5 text-[12px] text-foreground outline-none focus:border-brand/60"
+                className="w-full rounded-md border border-border/80 bg-background px-2 py-1.5 text-[12px] text-foreground outline-none focus:border-brand/60"
               />
             </label>
           </div>
@@ -287,10 +287,10 @@ export function HeatThemeSettingsPanel({
               type="button"
               onClick={() => setEditMode("dark")}
               className={cn(
-                "border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                "rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors",
                 editMode === "dark"
                   ? "border-brand/70 bg-brand/15 text-foreground"
-                  : "border-border text-muted-foreground hover:bg-muted"
+                  : "border-border/80 text-muted-foreground hover:bg-muted"
               )}
             >
               {messages.heatThemeEditDark}
@@ -299,10 +299,10 @@ export function HeatThemeSettingsPanel({
               type="button"
               onClick={() => setEditMode("light")}
               className={cn(
-                "border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                "rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors",
                 editMode === "light"
                   ? "border-brand/70 bg-brand/15 text-foreground"
-                  : "border-border text-muted-foreground hover:bg-muted"
+                  : "border-border/80 text-muted-foreground hover:bg-muted"
               )}
             >
               {messages.heatThemeEditLight}
@@ -310,7 +310,7 @@ export function HeatThemeSettingsPanel({
           </div>
 
           <div
-            className="h-1.5 w-full border border-border/70"
+            className="h-1.5 w-full rounded-full border border-border/60"
             style={{
               background: previewGradientFromStops(editingStops, priceColorMode === "red-rise"),
             }}
@@ -323,7 +323,7 @@ export function HeatThemeSettingsPanel({
               return (
                 <label
                   key={field}
-                  className="flex items-center justify-between gap-2 border border-border/80 bg-background/70 px-2 py-1"
+                  className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-background/70 px-2 py-1"
                 >
                   <span className="min-w-0 truncate text-[12px] text-muted-foreground">
                     {getHeatStopLabel(messages, field)}
@@ -345,7 +345,7 @@ export function HeatThemeSettingsPanel({
                           },
                         }));
                       }}
-                      className="size-6 cursor-pointer border border-border bg-transparent p-0"
+                      className="size-6 cursor-pointer rounded border border-border/80 bg-transparent p-0"
                     />
                     <input
                       value={hex}
@@ -362,7 +362,7 @@ export function HeatThemeSettingsPanel({
                           },
                         }));
                       }}
-                      className="w-[6.5rem] border border-border bg-background px-1.5 py-1 font-mono text-[11px] text-foreground outline-none focus:border-brand/60"
+                      className="w-[6.5rem] rounded-md border border-border/80 bg-background px-1.5 py-1 font-mono text-[11px] text-foreground outline-none focus:border-brand/60"
                     />
                   </span>
                 </label>
@@ -374,21 +374,21 @@ export function HeatThemeSettingsPanel({
             <button
               type="button"
               onClick={handleSave}
-              className="border border-brand/70 bg-brand/20 px-2.5 py-1.5 text-[12px] font-semibold text-foreground transition-colors hover:bg-brand/30"
+              className="rounded-md border border-brand/70 bg-brand/20 px-2.5 py-1.5 text-[12px] font-semibold text-foreground transition-colors hover:bg-brand/30"
             >
               {messages.heatThemeSave}
             </button>
             <button
               type="button"
               onClick={handleCancel}
-              className="border border-border bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="rounded-md border border-border/80 bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               {messages.heatThemeCancel}
             </button>
             <button
               type="button"
               onClick={handleExport}
-              className="inline-flex items-center gap-1 border border-border bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-background/70 px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <Download className="size-3" />
               {messages.heatThemeExport}

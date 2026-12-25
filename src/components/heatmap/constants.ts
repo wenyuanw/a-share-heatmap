@@ -88,10 +88,10 @@ export const heatmapCanvasThemes: Record<
   }
 > = {
   dark: {
-    backgroundStart: "#171b22",
-    backgroundEnd: "#10141b",
-    boardFill: "#20252d",
-    subBoardFill: "rgba(18, 23, 31, 0.62)",
+    backgroundStart: "#12161e",
+    backgroundEnd: "#0d1016",
+    boardFill: "#171c25",
+    subBoardFill: "rgba(16, 20, 28, 0.62)",
     subBoardBorder: "rgba(148, 163, 184, 0.14)",
     activeSubBoardStroke: "#5eead4",
     activeSubBoardInner: "rgba(8, 47, 73, 0.92)",
@@ -99,11 +99,11 @@ export const heatmapCanvasThemes: Record<
     activeBoardStroke: "#f6d36d",
     highlightOuter: "rgba(2, 6, 23, 0.92)",
     highlightInner: "#f8fafc",
-    chrome: "#10141b",
+    chrome: "#0d1016",
   },
   light: {
-    backgroundStart: "#f6f8fb",
-    backgroundEnd: "#e8eef6",
+    backgroundStart: "#eef2f7",
+    backgroundEnd: "#e6ebf2",
     boardFill: "#d8e0eb",
     subBoardFill: "rgba(255, 255, 255, 0.82)",
     subBoardBorder: "rgba(100, 116, 139, 0.14)",
@@ -113,6 +113,6 @@ export const heatmapCanvasThemes: Record<
     activeBoardStroke: "#b45309",
     highlightOuter: "rgba(15, 23, 42, 0.42)",
     highlightInner: "#ffffff",
-    chrome: "#e8eef6",
+    chrome: "#e6ebf2",
   },
 };

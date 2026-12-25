@@ -14,10 +14,10 @@ import { ChangeRangeSlider } from "./change-range-slider";
 
 export function filterChipClass(active: boolean) {
   return cn(
-    "h-8 border px-2 text-center text-[12px] font-semibold leading-tight transition-colors",
+    "h-8 rounded-md border px-2 text-center text-[12px] font-semibold leading-tight transition-colors",
     active
-      ? "border-brand/70 bg-brand/18 text-foreground"
-      : "border-border bg-background/80 text-muted-foreground hover:bg-muted hover:text-foreground"
+      ? "border-brand/60 bg-brand/15 text-foreground"
+      : "border-border/80 bg-background/70 text-muted-foreground hover:bg-muted hover:text-foreground"
   );
 }
 
@@ -260,18 +260,18 @@ export function FilterPanel({
       aria-labelledby="heatmap-filters-title"
       aria-modal={layout === "sheet" ? true : undefined}
       className={cn(
-        "flex h-full min-h-0 w-full flex-col overflow-hidden border border-border bg-card/96 text-card-foreground backdrop-blur-sm",
+        "flex h-full min-h-0 w-full flex-col overflow-hidden border border-border/80 bg-card/96 text-card-foreground backdrop-blur-md",
         layout === "sheet"
-          ? "rounded-t-lg border-b-0 shadow-[0_-24px_100px_rgba(0,0,0,0.48)]"
-          : "shadow-[0_18px_48px_rgba(0,0,0,0.28)]"
+          ? "rounded-t-2xl border-b-0 shadow-[0_-24px_100px_rgba(0,0,0,0.42)]"
+          : "rounded-lg shadow-[0_18px_48px_rgba(0,0,0,0.28)]"
       )}
     >
       {layout === "sheet" && (
         <div className="flex items-center justify-center pt-2">
-          <span className="h-1 w-10 rounded-full bg-muted-foreground/40" aria-hidden />
+          <span className="h-1 w-10 rounded-full bg-muted-foreground/35" aria-hidden />
         </div>
       )}
-      <header className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-2.5 sm:py-2">
+      <header className="flex items-center justify-between gap-2 border-b border-border/80 px-3 py-2.5 sm:py-2">
         <div className="flex min-w-0 items-center gap-2">
           <ListFilter className="size-3.5 shrink-0 text-muted-foreground" />
           <h2 id="heatmap-filters-title" className="text-[13px] font-semibold leading-none">
@@ -286,7 +286,7 @@ export function FilterPanel({
             <button
               type="button"
               onClick={onResetFilters}
-              className="px-1.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="rounded-md px-1.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               {messages.filtersReset}
             </button>
@@ -296,7 +296,7 @@ export function FilterPanel({
             onClick={onClose}
             aria-label={messages.closeSheet}
             className={cn(
-              "inline-flex items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+              "inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
               layout === "sheet" ? "size-9" : "size-7"
             )}
           >
@@ -308,7 +308,7 @@ export function FilterPanel({
       <div
         data-filter-scroll
         className={cn(
-          "min-h-0 flex-1 space-y-3.5 overflow-y-auto p-2.5",
+          "min-h-0 flex-1 space-y-3.5 overflow-y-auto p-3",
           layout === "sheet" && "space-y-4 overscroll-contain"
         )}
       >
@@ -325,7 +325,7 @@ export function FilterPanel({
               </button>
             )}
           </div>
-          <div className="overflow-hidden border border-border">
+          <div className="overflow-hidden rounded-md border border-border/80">
             <button
               type="button"
               onClick={onClearBoardFilter}
@@ -333,7 +333,7 @@ export function FilterPanel({
                 "flex w-full items-center px-2.5 text-left text-[12px] font-semibold transition-colors",
                 layout === "sheet" ? "h-10" : "h-8",
                 isAllBoardsSelected
-                  ? "bg-brand/18 text-foreground"
+                  ? "bg-brand/15 text-foreground"
                   : "bg-background/70 text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >
@@ -341,7 +341,7 @@ export function FilterPanel({
             </button>
             <div
               className={cn(
-                "overflow-y-auto overscroll-contain border-t border-border",
+                "overflow-y-auto overscroll-contain border-t border-border/80",
                 layout === "sheet" ? "max-h-60" : "max-h-40"
               )}
             >
@@ -362,7 +362,7 @@ export function FilterPanel({
                   >
                     <span
                       className={cn(
-                        "inline-flex size-3.5 shrink-0 items-center justify-center border",
+                        "inline-flex size-3.5 shrink-0 items-center justify-center rounded-[4px] border",
                         isSelected
                           ? "border-brand bg-brand text-brand-foreground"
                           : "border-border bg-background"
@@ -471,7 +471,7 @@ export function FilterPanel({
                     event.currentTarget.blur();
                   }
                 }}
-                className="h-8 w-full border border-border bg-background/80 py-0 pl-2 pr-6 text-[12px] font-semibold tabular-nums text-foreground outline-none transition-colors placeholder:font-medium placeholder:text-muted-foreground/65 focus:border-brand/60"
+                className="h-8 w-full rounded-md border border-border/80 bg-background/75 py-0 pl-2 pr-6 text-[12px] font-semibold tabular-nums text-foreground outline-none transition-colors placeholder:font-medium placeholder:text-muted-foreground/65 focus:border-brand/60"
               />
               <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center text-[10px] font-semibold text-muted-foreground">
                 %
@@ -495,7 +495,7 @@ export function FilterPanel({
                     event.currentTarget.blur();
                   }
                 }}
-                className="h-8 w-full border border-border bg-background/80 py-0 pl-2 pr-6 text-[12px] font-semibold tabular-nums text-foreground outline-none transition-colors placeholder:font-medium placeholder:text-muted-foreground/65 focus:border-brand/60"
+                className="h-8 w-full rounded-md border border-border/80 bg-background/75 py-0 pl-2 pr-6 text-[12px] font-semibold tabular-nums text-foreground outline-none transition-colors placeholder:font-medium placeholder:text-muted-foreground/65 focus:border-brand/60"
               />
               <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center text-[10px] font-semibold text-muted-foreground">
                 %
@@ -523,10 +523,10 @@ export function FilterPanel({
                     onChangeRange(isActive ? emptyChangeRangeFilter : { min: preset.min, max: preset.max })
                   }
                   className={cn(
-                    "h-7 border text-[11px] font-semibold tabular-nums transition-colors",
+                    "h-7 rounded-md border text-[11px] font-semibold tabular-nums transition-colors",
                     isActive
-                      ? "border-brand/70 bg-brand/18 text-foreground"
-                      : "border-border bg-background/80 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      ? "border-brand/60 bg-brand/15 text-foreground"
+                      : "border-border/80 bg-background/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                   )}
                 >
                   {preset.label}
@@ -584,19 +584,19 @@ export function FilterPanel({
       </div>
 
       {layout === "sheet" && (
-        <footer className="flex shrink-0 gap-2 border-t border-border bg-card/98 p-2.5">
+        <footer className="flex shrink-0 gap-2 border-t border-border/80 bg-card/98 p-3">
           <button
             type="button"
             onClick={onResetFilters}
             disabled={activeFilterCount === 0}
-            className="h-10 flex-1 border border-border bg-background/80 px-3 text-[12px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            className="h-10 flex-1 rounded-md border border-border/80 bg-background/75 px-3 text-[12px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
             {messages.filtersReset}
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="h-10 flex-[1.35] bg-brand px-3 text-[12px] font-semibold text-brand-foreground transition-colors hover:bg-brand/90"
+            className="h-10 flex-[1.35] rounded-md bg-brand px-3 text-[12px] font-semibold text-brand-foreground transition-colors hover:bg-brand/90"
           >
             {messages.closeSheet}
           </button>

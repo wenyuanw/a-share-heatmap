@@ -142,4 +142,5 @@ export type ShareLogoRaster =
 export type CanvasTextLine = {
   text: string;
   font: string;
+  fillStyle?: string;
 };

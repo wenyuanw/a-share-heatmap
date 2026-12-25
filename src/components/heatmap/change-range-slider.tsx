@@ -100,15 +100,15 @@ export function ChangeRangeSlider({
         }}
       >
         <div
-          className="pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2"
+          className="pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full"
           style={{ background: gradient }}
         />
         <div
-          className="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 bg-background/75"
+          className="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-l-full bg-background/75"
           style={{ left: 0, width: `${minPercent}%` }}
         />
         <div
-          className="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 bg-background/75"
+          className="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-r-full bg-background/75"
           style={{ left: `${maxPercent}%`, right: 0 }}
         />
         <button
@@ -119,7 +119,7 @@ export function ChangeRangeSlider({
           aria-valuenow={bounds.min}
           role="slider"
           tabIndex={0}
-          className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 border-2 border-foreground bg-card shadow-[0_1px_4px_rgba(0,0,0,0.28)]"
+          className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-foreground bg-card shadow-[0_1px_4px_rgba(0,0,0,0.28)]"
           style={{ left: `${minPercent}%` }}
         />
         <button
@@ -130,7 +130,7 @@ export function ChangeRangeSlider({
           aria-valuenow={bounds.max}
           role="slider"
           tabIndex={0}
-          className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 border-2 border-foreground bg-card shadow-[0_1px_4px_rgba(0,0,0,0.28)]"
+          className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-foreground bg-card shadow-[0_1px_4px_rgba(0,0,0,0.28)]"
           style={{ left: `${maxPercent}%` }}
         />
       </div>
