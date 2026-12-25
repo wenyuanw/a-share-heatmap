@@ -19,8 +19,8 @@
 </p>
 
 <p align="center">
-  <a href="./public/preview.png">
-    <img src="./public/preview.png" alt="A 股市场热力图桌面与手机端预览：默认经典配色，当日行情" width="1000" />
+  <a href="./public/preview.webp">
+    <img src="./public/preview.webp" alt="A 股市场热力图桌面与手机端预览：默认经典配色，当日行情" width="1000" />
   </a>
 </p>
 
